@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "PhysiqO-AI",
+    "slug": "physiqo-ai",
+    "scheme": "physiqo",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.physiqo.ai",
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "Use Face ID to unlock PhysiqO-AI and protect your fitness data.",
+        "NSCameraUsageDescription": "Capture body composition reports and meal photos for AI analysis.",
+        "NSPhotoLibraryUsageDescription": "Select body composition scans or meal photos for AI analysis."
+      }
+    },
+    "android": {
+      "package": "com.physiqo.ai",
+      "adaptiveIcon": {
+        "backgroundColor": "#0B0F17",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT"
+      ]
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow PhysiqO-AI to unlock your account with Face ID."
+        }
+      ],
+      "expo-sharing"
+    ],
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
+  }
+}
