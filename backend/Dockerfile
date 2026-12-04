@@ -21,7 +21,7 @@ COPY src src
 RUN mvn package -DskipTests -B
 
 # ── Run stage ───────────────────────────────────────────────────────────────────
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 
 LABEL maintainer="physiqo"
 LABEL description="PhysiqO-AI Spring Boot backend"
