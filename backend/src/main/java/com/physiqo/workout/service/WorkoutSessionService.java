@@ -30,13 +30,18 @@ public class WorkoutSessionService {
 
     @Transactional
     public WorkoutSession startSession(UUID userId, WorkoutSession session) {
+        session.setId(null);
         session.setUserId(userId);
         if (session.getStartedAt() == null) {
             session.setStartedAt(Instant.now());
         }
         if (session.getSets() != null) {
             for (ExerciseSet set : session.getSets()) {
+                set.setId(null);
                 set.setSession(session);
+                if (set.getExercise() != null) {
+                    set.setExercise(resolveExercise(set.getExercise(), userId));
+                }
             }
         }
         return sessionRepository.save(session);
@@ -80,6 +85,7 @@ public class WorkoutSessionService {
         WorkoutSession session = sessionRepository.findByIdAndUserId(sessionId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.NOT_FOUND_WORKOUT_SESSION, "Workout session not found: " + sessionId));
 
+        exerciseSet.setId(null);
         Exercise resolvedExercise = resolveExercise(exerciseSet.getExercise(), userId);
         exerciseSet.setExercise(resolvedExercise);
         exerciseSet.setSession(session);
@@ -95,6 +101,7 @@ public class WorkoutSessionService {
         }
         if (input.getId() != null) {
             return exerciseRepository.findById(input.getId())
+                    .filter(ex -> !ex.isCustom() || userId.equals(ex.getCreatedBy()))
                     .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.NOT_FOUND_EXERCISE, "Exercise not found: " + input.getId()));
         }
         if (input.getName() != null && !input.getName().isBlank()) {
@@ -138,7 +145,7 @@ public class WorkoutSessionService {
         if (updated.getDurationSeconds() != null) set.setDurationSeconds(updated.getDurationSeconds());
         if (updated.getRpe() != null) set.setRpe(updated.getRpe());
         if (updated.getSetType() != null) set.setSetType(updated.getSetType());
-        set.setCompleted(updated.isCompleted());
+        if (updated.getCompleted() != null) set.setCompleted(updated.getCompleted());
         if (updated.getNotes() != null) set.setNotes(updated.getNotes());
 
         return setRepository.save(set);
@@ -162,8 +169,10 @@ public class WorkoutSessionService {
 
     @Transactional(readOnly = true)
     public Page<WorkoutSession> getSessions(UUID userId, Instant from, Instant to, Pageable pageable) {
-        if (from != null && to != null) {
-            return sessionRepository.findByUserIdAndStartedAtBetween(userId, from, to, pageable);
+        if (from != null || to != null) {
+            Instant start = from != null ? from : Instant.EPOCH;
+            Instant end = to != null ? to : Instant.parse("2100-01-01T00:00:00Z");
+            return sessionRepository.findByUserIdAndStartedAtBetween(userId, start, end, pageable);
         }
         return sessionRepository.findByUserId(userId, pageable);
     }

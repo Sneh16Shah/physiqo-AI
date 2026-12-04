@@ -38,14 +38,14 @@ public class NutritionGoalService {
             goal.setEffectiveFrom(LocalDate.now());
         }
 
-        // Close previous active goal
-        Optional<NutritionGoal> previous = goalRepository.findFirstByUserIdAndEffectiveToIsNullOrderByEffectiveFromDesc(userId);
-        previous.ifPresent(prev -> {
+        // Close previous active goals
+        java.util.List<NutritionGoal> openGoals = goalRepository.findByUserIdAndEffectiveToIsNullOrderByEffectiveFromDesc(userId);
+        for (NutritionGoal prev : openGoals) {
             if (!prev.getEffectiveFrom().isAfter(goal.getEffectiveFrom())) {
                 prev.setEffectiveTo(goal.getEffectiveFrom().minusDays(1));
                 goalRepository.save(prev);
             }
-        });
+        }
 
         return goalRepository.save(goal);
     }

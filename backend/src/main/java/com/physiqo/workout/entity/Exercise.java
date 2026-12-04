@@ -33,6 +33,7 @@ public class Exercise extends AuditableEntity {
     private String difficulty; // BEGINNER, INTERMEDIATE, ADVANCED
     private String instructions;
 
+    @Builder.Default
     @Column(name = "is_custom", nullable = false)
     private boolean custom = false;
 

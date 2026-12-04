@@ -8,4 +8,5 @@ import java.util.UUID;
 
 @Repository
 public interface ExerciseSetRepository extends JpaRepository<ExerciseSet, UUID> {
+    boolean existsByExerciseId(UUID exerciseId);
 }

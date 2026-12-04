@@ -43,6 +43,7 @@ public class BodyCompositionReport extends AuditableEntity {
     @Column(name = "ai_confidence")
     private BigDecimal aiConfidence;
 
+    @Builder.Default
     @Column(name = "user_reviewed", nullable = false)
     private boolean userReviewed = false;
 

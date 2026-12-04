@@ -1,6 +1,7 @@
 from typing import Type, TypeVar, Any, Dict, List, Optional
 from pydantic import BaseModel
 import openai
+from app.config import settings
 from .ai_provider import AIProvider
 import base64
 import os
@@ -10,7 +11,7 @@ T = TypeVar('T', bound=BaseModel)
 
 class OpenAIProvider(AIProvider):
     def __init__(self, api_key: str = None):
-        self.api_key = api_key or os.environ.get("OPENAI_API_KEY")
+        self.api_key = api_key or settings.OPENAI_API_KEY or os.environ.get("OPENAI_API_KEY")
         self.client = openai.AsyncOpenAI(api_key=self.api_key)
 
     async def extract_structured(
@@ -44,8 +45,11 @@ class OpenAIProvider(AIProvider):
             messages=messages,
             response_format=response_model,
         )
-        
-        return completion.choices[0].message.parsed
+
+        parsed = completion.choices[0].message.parsed
+        if parsed is None:
+            raise ValueError("OpenAI structured completion returned no parsed response")
+        return parsed
 
     async def analyze(
         self,
@@ -64,4 +68,4 @@ class OpenAIProvider(AIProvider):
             messages=messages
         )
         
-        return response.choices[0].message.content
+        return response.choices[0].message.content or ""

@@ -1,6 +1,7 @@
 from typing import Type, TypeVar, Any, Dict, List, Optional
 from pydantic import BaseModel
 import google.generativeai as genai
+from app.config import settings
 from .ai_provider import AIProvider
 import os
 import json
@@ -12,7 +13,7 @@ T = TypeVar('T', bound=BaseModel)
 
 class GeminiProvider(AIProvider):
     def __init__(self, api_key: str = None):
-        api_key = api_key or os.environ.get("GEMINI_API_KEY")
+        api_key = api_key or settings.GEMINI_API_KEY or os.environ.get("GEMINI_API_KEY")
         genai.configure(api_key=api_key)
 
     async def extract_structured(
@@ -55,13 +56,17 @@ class GeminiProvider(AIProvider):
             )
         )
         
-        logger.info(f"Gemini raw response text: {response.text[:500] if response.text else 'EMPTY'}")
-        
+        raw_text = response.text or ""
+        logger.info(f"Gemini raw response text: {raw_text[:500] if raw_text else 'EMPTY'}")
+
+        if not raw_text:
+            raise ValueError("Gemini returned an empty or blocked response")
+
         try:
-            data = json.loads(response.text)
+            data = json.loads(raw_text)
             return response_model.model_validate(data)
         except Exception as e:
-            logger.error(f"Failed to parse gemini response: {e}. Raw text: {response.text[:500]}")
+            logger.error(f"Failed to parse gemini response: {e}. Raw text: {raw_text[:500]}")
             raise Exception(f"Failed to parse gemini response: {e}")
 
     async def analyze(
@@ -75,4 +80,4 @@ class GeminiProvider(AIProvider):
             system_instruction=system_prompt
         )
         response = await model.generate_content_async(prompt)
-        return response.text
+        return response.text or ""

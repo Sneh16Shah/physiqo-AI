@@ -23,7 +23,7 @@ public class AiOrchestrationController {
     @PostMapping("/analyze-progress")
     public ResponseEntity<Map<String, Object>> analyzeProgress(
             @CurrentUser UserPrincipal currentUser,
-            @RequestBody Map<String, Object> payload) {
+            @RequestBody(required = false) Map<String, Object> payload) {
         Map<String, Object> response = aiOrchestrationService.analyzeProgress(currentUser.getId(), payload);
         return ResponseEntity.ok(response);
     }

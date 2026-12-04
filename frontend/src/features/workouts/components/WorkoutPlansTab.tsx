@@ -2,6 +2,31 @@ import React, { useState, useEffect } from 'react';
 import { workoutApi } from '../../../api/workout.api';
 import { toast } from '../../../stores/toastStore';
 
+export interface PlanExerciseItem {
+  id?: string;
+  orderIndex?: number;
+  exercise?: {
+    id: string;
+    name?: string;
+    category?: string;
+    equipment?: string;
+  };
+  exerciseId?: string;
+  exerciseName?: string;
+  targetSets?: number;
+  targetReps?: string;
+  restSeconds?: number;
+}
+
+export interface PlanDayItem {
+  id?: string;
+  dayNumber: number;
+  name?: string;
+  dayName?: string;
+  notes?: string;
+  exercises?: PlanExerciseItem[];
+}
+
 export interface WorkoutPlan {
   id: string;
   name: string;
@@ -10,47 +35,65 @@ export interface WorkoutPlan {
   difficulty?: string;
   targetFrequencyDays?: number;
   active?: boolean;
-  days?: Array<{
-    id?: string;
-    dayName: string;
-    dayNumber: number;
-    exercises?: Array<{
-      exerciseId: string;
-      exerciseName?: string;
-      targetSets?: number;
-      targetRepsMin?: number;
-      targetRepsMax?: number;
-    }>;
-  }>;
+  days?: PlanDayItem[];
+}
+
+interface LibraryExercise {
+  id: string;
+  name: string;
+  category?: string;
+  equipment?: string;
+}
+
+interface DraftPlanExercise {
+  exerciseId: string;
+  exerciseName: string;
+  targetSets: number;
+  targetReps: string;
+}
+
+interface DraftPlanDay {
+  name: string;
+  exercises: DraftPlanExercise[];
 }
 
 interface Props {
-  onStartPlanSession: (plan: WorkoutPlan) => void;
+  onStartPlanSession: (plan: WorkoutPlan, dayIndex?: number) => void;
 }
 
 export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
   const [plans, setPlans] = useState<WorkoutPlan[]>([]);
+  const [libraryExercises, setLibraryExercises] = useState<LibraryExercise[]>([]);
+  const [selectedDayMap, setSelectedDayMap] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [editingPlan, setEditingPlan] = useState<WorkoutPlan | null>(null);
+  const [deleteConfirmPlan, setDeleteConfirmPlan] = useState<WorkoutPlan | null>(null);
+
   const [name, setName] = useState<string>('');
   const [description, setDescription] = useState<string>('');
   const [targetFrequencyDays, setTargetFrequencyDays] = useState<number>(4);
   const [goal, setGoal] = useState<string>('');
   const [difficulty, setDifficulty] = useState<string>('');
   const [active, setActive] = useState<boolean>(true);
+  const [draftDays, setDraftDays] = useState<DraftPlanDay[]>([]);
   const [saving, setSaving] = useState<boolean>(false);
 
-  const fetchPlans = async () => {
+  const fetchPlansAndExercises = async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await workoutApi.getWorkoutPlans();
-      const items = res.data.content || res.data || [];
+      const [plansRes, exRes] = await Promise.all([
+        workoutApi.getWorkoutPlans(),
+        workoutApi.getExercises({ size: 200 }),
+      ]);
+      const items = plansRes.data.content || plansRes.data || [];
       setPlans(items);
-    } catch (err: any) {
+      const exItems = exRes.data.content || exRes.data || [];
+      setLibraryExercises(exItems);
+    } catch (err) {
       console.error('Failed to fetch workout plans:', err);
       setError('Could not load workout plans. Please try again.');
     } finally {
@@ -59,7 +102,7 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
   };
 
   useEffect(() => {
-    fetchPlans();
+    fetchPlansAndExercises();
   }, []);
 
   const openCreateModal = () => {
@@ -70,6 +113,7 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
     setGoal('');
     setDifficulty('');
     setActive(true);
+    setDraftDays([{ name: 'Day 1', exercises: [] }]);
     setIsModalOpen(true);
   };
 
@@ -81,6 +125,17 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
     setGoal(plan.goal || '');
     setDifficulty(plan.difficulty || '');
     setActive(plan.active ?? true);
+
+    const mappedDays: DraftPlanDay[] = (plan.days || []).map((d, dIdx) => ({
+      name: d.name || d.dayName || `Day ${d.dayNumber ?? dIdx + 1}`,
+      exercises: (d.exercises || []).map((ex) => ({
+        exerciseId: ex.exercise?.id || ex.exerciseId || '',
+        exerciseName: ex.exercise?.name || ex.exerciseName || 'Exercise',
+        targetSets: ex.targetSets ?? 3,
+        targetReps: ex.targetReps || '8-12',
+      })),
+    }));
+    setDraftDays(mappedDays.length > 0 ? mappedDays : [{ name: 'Day 1', exercises: [] }]);
     setIsModalOpen(true);
   };
 
@@ -90,12 +145,93 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
     setEditingPlan(null);
   };
 
+  const addDraftDay = () => {
+    setDraftDays((prev) => [...prev, { name: `Day ${prev.length + 1}`, exercises: [] }]);
+  };
+
+  const removeDraftDay = (dayIdx: number) => {
+    setDraftDays((prev) => prev.filter((_, i) => i !== dayIdx));
+  };
+
+  const updateDraftDayName = (dayIdx: number, val: string) => {
+    setDraftDays((prev) => prev.map((d, i) => (i === dayIdx ? { ...d, name: val } : d)));
+  };
+
+  const addExerciseToDraftDay = (dayIdx: number) => {
+    const firstEx = libraryExercises[0];
+    if (!firstEx) {
+      toast.info('Add exercises in Exercise Library first.', 'No Exercises Found');
+      return;
+    }
+    setDraftDays((prev) =>
+      prev.map((d, i) =>
+        i === dayIdx
+          ? {
+              ...d,
+              exercises: [
+                ...d.exercises,
+                {
+                  exerciseId: firstEx.id,
+                  exerciseName: firstEx.name,
+                  targetSets: 3,
+                  targetReps: '8-12',
+                },
+              ],
+            }
+          : d
+      )
+    );
+  };
+
+  const updateDraftExercise = (
+    dayIdx: number,
+    exIdx: number,
+    patch: Partial<DraftPlanExercise>
+  ) => {
+    setDraftDays((prev) =>
+      prev.map((d, i) =>
+        i === dayIdx
+          ? {
+              ...d,
+              exercises: d.exercises.map((ex, j) => (j === exIdx ? { ...ex, ...patch } : ex)),
+            }
+          : d
+      )
+    );
+  };
+
+  const removeDraftExercise = (dayIdx: number, exIdx: number) => {
+    setDraftDays((prev) =>
+      prev.map((d, i) =>
+        i === dayIdx
+          ? { ...d, exercises: d.exercises.filter((_, j) => j !== exIdx) }
+          : d
+      )
+    );
+  };
+
   const handleSavePlan = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
 
     setSaving(true);
     try {
+      const daysPayload = draftDays
+        .filter((d) => d.name.trim() || d.exercises.length > 0)
+        .map((d, dIdx) => ({
+          dayNumber: dIdx + 1,
+          name: d.name.trim() || `Day ${dIdx + 1}`,
+          exercises: d.exercises
+            .filter((ex) => ex.exerciseId)
+            .map((ex, exIdx) => ({
+              orderIndex: exIdx,
+              exercise: { id: ex.exerciseId },
+              targetSets: Math.max(1, Number(ex.targetSets) || 3),
+              targetReps: ex.targetReps.trim() || '8-12',
+              restSeconds: 90,
+            })),
+        }));
+
       const payload = {
         name: name.trim(),
         description: description.trim(),
@@ -103,6 +239,7 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
         goal: goal.trim() || null,
         difficulty: difficulty || null,
         active,
+        days: daysPayload,
       };
 
       if (editingPlan) {
@@ -115,37 +252,36 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
 
       setIsModalOpen(false);
       setEditingPlan(null);
-      setName('');
-      setDescription('');
-      await fetchPlans();
+      await fetchPlansAndExercises();
     } catch (err: any) {
       console.error('Failed to save plan:', err);
-      toast.error('Failed to save workout plan.');
+      const msg = err?.response?.data?.message || 'Failed to save workout plan.';
+      toast.error(msg, 'Save Error');
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDeletePlan = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this workout plan?')) return;
+  const handleDeleteConfirm = async () => {
+    if (!deleteConfirmPlan) return;
     try {
-      await workoutApi.deleteWorkoutPlan(id);
+      await workoutApi.deleteWorkoutPlan(deleteConfirmPlan.id);
       toast.success('Workout plan deleted.', 'Deleted');
-      fetchPlans();
-    } catch (err: any) {
+      setDeleteConfirmPlan(null);
+      await fetchPlansAndExercises();
+    } catch (err) {
       console.error('Failed to delete plan:', err);
-      toast.error('Failed to delete workout plan.');
+      toast.error('Failed to delete workout plan.', 'Error');
     }
   };
 
   return (
     <div className="space-y-6">
-      {/* Header Actions */}
       <div className="flex justify-between items-center border-b border-surface-200 dark:border-surface-800 pb-4">
         <div>
           <h3 className="text-lg font-bold text-surface-900 dark:text-surface-100">Your Workout Routines</h3>
           <p className="text-xs text-surface-500 dark:text-surface-400 mt-0.5">
-            Organize training splits, target rep ranges, and frequency schedules
+            Organize training splits, workout days, target rep ranges, and frequency schedules
           </p>
         </div>
         <button
@@ -157,7 +293,7 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
       </div>
 
       {error && (
-        <div className="bg-red-500/10 border border-red-500/30 text-red-400 p-4 rounded-xl text-xs">
+        <div className="bg-red-500/10 border border-red-500/30 text-red-500 dark:text-red-400 p-4 rounded-xl text-xs">
           {error}
         </div>
       )}
@@ -172,103 +308,133 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
           <span className="text-3xl">📋</span>
           <p className="text-sm font-medium text-surface-600 dark:text-surface-300">No workout plans created yet</p>
           <p className="text-xs text-surface-400 dark:text-surface-500 max-w-sm mx-auto">
-            Create your first routine split (e.g. Push Pull Legs, Upper Lower) to kick off your sessions.
+            Create your first routine split (e.g. Push Pull Legs, Upper Lower) with specific exercises to kick off your sessions.
           </p>
           <button
             onClick={openCreateModal}
-            className="mt-2 px-4 py-2 bg-surface-900 hover:bg-brand-600 text-white text-xs font-semibold rounded-xl border border-surface-700 hover:border-brand-500 transition-all cursor-pointer"
+            className="mt-2 px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold rounded-xl shadow-md transition-all cursor-pointer"
           >
             Create Workout Plan
           </button>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {plans.map((plan) => (
-            <div
-              key={plan.id}
-              className="bg-surface-50 dark:bg-surface-950 p-5 rounded-2xl border border-surface-200 dark:border-surface-800 hover:border-surface-700 transition-all flex flex-col justify-between space-y-4 group shadow-lg"
-            >
-              <div className="space-y-2">
-                <div className="flex justify-between items-start gap-2">
-                  <h4 className="text-lg font-bold text-surface-900 dark:text-surface-100 group-hover:text-brand-400 transition-colors">
-                    {plan.name}
-                  </h4>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(plan)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-yellow-500/15 border border-yellow-500/40 text-yellow-600 dark:text-yellow-400 hover:bg-yellow-500/25 text-xs font-semibold transition-all cursor-pointer"
-                      title="Edit plan"
-                    >
-                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10"
-                        />
-                      </svg>
-                      <span>Edit</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeletePlan(plan.id)}
-                      className="inline-flex items-center justify-center p-1.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-500/25 transition-all cursor-pointer"
-                      title="Delete plan"
-                      aria-label="Delete plan"
-                    >
-                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"
-                        />
-                      </svg>
-                    </button>
-                  </div>
-                </div>
-                <p className="text-xs text-surface-500 dark:text-surface-400">
-                  {plan.description || 'Custom workout routine split'}
-                </p>
-                <div className="flex flex-wrap items-center gap-2 pt-2">
-                  <span className="px-2.5 py-1 bg-surface-100 dark:bg-surface-900 text-surface-700 dark:text-surface-300 text-[11px] font-medium rounded-lg border border-surface-200 dark:border-surface-800">
-                    ⏱ {plan.targetFrequencyDays ?? 4} days/week
-                  </span>
-                  {plan.active ? (
-                    <span className="px-2.5 py-1 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium rounded-lg border border-emerald-500/30">
-                      Active
-                    </span>
-                  ) : (
-                    <span className="px-2.5 py-1 bg-surface-200 dark:bg-surface-800 text-surface-600 dark:text-surface-400 text-[11px] font-medium rounded-lg border border-surface-300 dark:border-surface-700">
-                      Inactive
-                    </span>
-                  )}
-                  {plan.difficulty && (
-                    <span className="px-2.5 py-1 bg-brand-500/15 text-brand-700 dark:text-brand-300 text-[11px] font-medium rounded-lg border border-brand-500/25">
-                      {plan.difficulty}
-                    </span>
-                  )}
-                </div>
-              </div>
+          {plans.map((plan) => {
+            const planDays = plan.days || [];
+            const selectedDayIdx = selectedDayMap[plan.id] ?? 0;
+            const totalExercises = planDays.reduce((acc, d) => acc + (d.exercises?.length || 0), 0);
 
-              <button
-                onClick={() => onStartPlanSession(plan)}
-                className="w-full py-2.5 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-brand-600/20 cursor-pointer flex items-center justify-center gap-2"
+            return (
+              <div
+                key={plan.id}
+                className="bg-surface-50 dark:bg-surface-950 p-5 rounded-2xl border border-surface-200 dark:border-surface-800 hover:border-surface-300 dark:hover:border-surface-700 transition-all flex flex-col justify-between space-y-4 group shadow-lg"
               >
-                <span>▶</span> Start Session from Plan
-              </button>
-            </div>
-          ))}
+                <div className="space-y-2.5">
+                  <div className="flex justify-between items-start gap-2">
+                    <h4 className="text-lg font-bold text-surface-900 dark:text-surface-100 group-hover:text-brand-500 transition-colors">
+                      {plan.name}
+                    </h4>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(plan)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-yellow-500/15 border border-yellow-500/40 text-yellow-600 dark:text-yellow-400 hover:bg-yellow-500/25 text-xs font-semibold transition-all cursor-pointer"
+                        title="Edit plan"
+                      >
+                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10"
+                          />
+                        </svg>
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteConfirmPlan(plan)}
+                        className="inline-flex items-center justify-center p-1.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-500/25 transition-all cursor-pointer"
+                        title="Delete plan"
+                        aria-label="Delete plan"
+                      >
+                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                  <p className="text-xs text-surface-500 dark:text-surface-400">
+                    {plan.description || 'Custom workout routine split'}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <span className="px-2.5 py-1 bg-surface-100 dark:bg-surface-900 text-surface-700 dark:text-surface-300 text-[11px] font-medium rounded-lg border border-surface-200 dark:border-surface-800">
+                      ⏱ {plan.targetFrequencyDays ?? 4} days/week
+                    </span>
+                    <span className="px-2.5 py-1 bg-surface-100 dark:bg-surface-900 text-surface-700 dark:text-surface-300 text-[11px] font-medium rounded-lg border border-surface-200 dark:border-surface-800">
+                      {planDays.length} {planDays.length === 1 ? 'Day' : 'Days'} · {totalExercises} Exercises
+                    </span>
+                    {plan.active ? (
+                      <span className="px-2.5 py-1 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium rounded-lg border border-emerald-500/30">
+                        Active
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-1 bg-surface-200 dark:bg-surface-800 text-surface-600 dark:text-surface-400 text-[11px] font-medium rounded-lg border border-surface-300 dark:border-surface-700">
+                        Inactive
+                      </span>
+                    )}
+                    {plan.difficulty && (
+                      <span className="px-2.5 py-1 bg-brand-500/15 text-brand-700 dark:text-brand-300 text-[11px] font-medium rounded-lg border border-brand-500/25">
+                        {plan.difficulty}
+                      </span>
+                    )}
+                  </div>
+
+                  {planDays.length > 0 && (
+                    <div className="pt-2">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400 mb-1">
+                        Select Routine Day
+                      </label>
+                      <select
+                        value={selectedDayIdx}
+                        onChange={(e) =>
+                          setSelectedDayMap((prev) => ({ ...prev, [plan.id]: Number(e.target.value) }))
+                        }
+                        className="w-full bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-surface-100 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-brand-500"
+                      >
+                        {planDays.map((d, idx) => (
+                          <option key={d.id || idx} value={idx}>
+                            {d.name || d.dayName || `Day ${d.dayNumber}`} ({d.exercises?.length || 0} exercises)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  onClick={() => onStartPlanSession(plan, selectedDayIdx)}
+                  className="w-full py-2.5 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-brand-600/20 cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <span>▶</span> Start Session from Plan
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {/* Create / Edit Plan Modal */}
+      {/* Create / Edit Plan Modal with Days & Exercises Builder */}
       {isModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={closeModal}
         >
           <div
-            className="bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150 relative"
+            className="bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-5 space-y-4 shadow-2xl relative"
             onClick={(e) => e.stopPropagation()}
           >
             <button
@@ -307,13 +473,11 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
                     onChange={(e) => setTargetFrequencyDays(parseInt(e.target.value, 10))}
                     className="w-full bg-surface-50 dark:bg-surface-950 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500"
                   >
-                    <option value={1}>1 Day / Week</option>
-                    <option value={2}>2 Days / Week</option>
-                    <option value={3}>3 Days / Week</option>
-                    <option value={4}>4 Days / Week</option>
-                    <option value={5}>5 Days / Week</option>
-                    <option value={6}>6 Days / Week</option>
-                    <option value={7}>7 Days / Week</option>
+                    {[1, 2, 3, 4, 5, 6, 7].map((d) => (
+                      <option key={d} value={d}>
+                        {d} {d === 1 ? 'Day' : 'Days'} / Week
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -352,12 +516,121 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
                   Description / Focus
                 </label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   placeholder="Hypertrophy focused split with progressive overload..."
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   className="w-full bg-surface-50 dark:bg-surface-950 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500"
                 />
+              </div>
+
+              {/* Workout Days & Exercises Builder */}
+              <div className="space-y-3 pt-2 border-t border-surface-200 dark:border-surface-800">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-surface-700 dark:text-surface-300 uppercase tracking-wider">
+                    Training Days & Exercises
+                  </label>
+                  <button
+                    type="button"
+                    onClick={addDraftDay}
+                    className="px-2.5 py-1 rounded-lg bg-brand-500/15 border border-brand-500/30 text-brand-700 dark:text-brand-400 hover:bg-brand-500/25 text-xs font-semibold cursor-pointer"
+                  >
+                    + Add Day
+                  </button>
+                </div>
+
+                {draftDays.map((day, dayIdx) => (
+                  <div
+                    key={dayIdx}
+                    className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 p-3 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <input
+                        type="text"
+                        value={day.name}
+                        onChange={(e) => updateDraftDayName(dayIdx, e.target.value)}
+                        placeholder={`Day ${dayIdx + 1} (e.g. Push Day)`}
+                        className="flex-1 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-xs font-semibold rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-brand-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => addExerciseToDraftDay(dayIdx)}
+                        className="px-2.5 py-1.5 rounded-lg bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-200 text-xs font-semibold border border-surface-200 dark:border-surface-700 cursor-pointer"
+                      >
+                        + Exercise
+                      </button>
+                      {draftDays.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeDraftDay(dayIdx)}
+                          className="px-2 py-1.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-500/25 text-xs font-bold cursor-pointer"
+                          title="Remove Day"
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
+
+                    {day.exercises.length === 0 ? (
+                      <p className="text-[11px] text-surface-500 dark:text-surface-400 italic">
+                        No exercises assigned to this day yet. Click &ldquo;+ Exercise&rdquo; to add one.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {day.exercises.map((ex, exIdx) => (
+                          <div key={exIdx} className="grid grid-cols-12 gap-2 items-center">
+                            <select
+                              value={ex.exerciseId}
+                              onChange={(e) => {
+                                const selected = libraryExercises.find((l) => l.id === e.target.value);
+                                updateDraftExercise(dayIdx, exIdx, {
+                                  exerciseId: e.target.value,
+                                  exerciseName: selected?.name || '',
+                                });
+                              }}
+                              className="col-span-6 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-brand-500"
+                            >
+                              {libraryExercises.map((lib) => (
+                                <option key={lib.id} value={lib.id}>
+                                  {lib.name}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="number"
+                              min={1}
+                              max={20}
+                              value={ex.targetSets}
+                              onChange={(e) =>
+                                updateDraftExercise(dayIdx, exIdx, {
+                                  targetSets: parseInt(e.target.value, 10) || 3,
+                                })
+                              }
+                              title="Target Sets"
+                              className="col-span-2 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-xs text-center rounded-lg px-1.5 py-1.5 focus:outline-none focus:border-brand-500"
+                            />
+                            <input
+                              type="text"
+                              value={ex.targetReps}
+                              onChange={(e) => updateDraftExercise(dayIdx, exIdx, { targetReps: e.target.value })}
+                              placeholder="8-12"
+                              title="Target Reps"
+                              className="col-span-3 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-xs text-center rounded-lg px-1.5 py-1.5 focus:outline-none focus:border-brand-500"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => removeDraftExercise(dayIdx, exIdx)}
+                              className="col-span-1 py-1.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-500/25 text-xs font-bold cursor-pointer"
+                              title="Remove Exercise"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
 
               {editingPlan && (
@@ -377,7 +650,7 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
                   type="button"
                   onClick={closeModal}
                   disabled={saving}
-                  className="px-4 py-2 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-600 dark:text-surface-300 text-xs font-semibold rounded-xl cursor-pointer"
+                  className="px-4 py-2 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-700 dark:text-surface-300 text-xs font-semibold rounded-xl cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -390,6 +663,40 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Plan Confirmation Modal */}
+      {deleteConfirmPlan && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setDeleteConfirmPlan(null)}
+        >
+          <div
+            className="bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-lg font-bold text-surface-900 dark:text-surface-100">Delete Workout Plan</h3>
+            <p className="text-sm text-surface-600 dark:text-surface-300">
+              Delete <strong>{deleteConfirmPlan.name}</strong>? Historical workout sessions will remain intact.
+            </p>
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmPlan(null)}
+                className="px-4 py-2 rounded-xl bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteConfirm}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-semibold cursor-pointer"
+              >
+                Delete Plan
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -99,9 +99,23 @@
 
 ---
 
-## Phase 4 — Polish & Production (Week 15+)
+## Phase 4 — Mobile App (Week 15+)
 
-**Goal:** Production hardening, UX polish, and advanced features.
+**Goal:** Native / cross-platform mobile experience (iOS & Android) backed by the PhysiqO-AI API.
+
+- [ ] Cross-platform mobile app scaffold (React Native / Expo with TypeScript)
+- [ ] Mobile JWT authentication & secure token storage (biometric unlock + refresh rotation)
+- [ ] Mobile Dashboard (body weight, daily calories/macros, AI insights, recent workouts)
+- [ ] Live Workout Tracker (offline-capable active session timer, rest timer, set/rep/weight logger, PDF export/share)
+- [ ] Camera-first AI Scan & Meal Photo Capture (native camera upload for InBody/scale OCR and meal estimation)
+- [ ] Push notifications (price drop alerts, workout reminders, weekly AI progress digest)
+- [ ] App Store & Play Store build/release pipeline (EAS / Fastlane)
+
+---
+
+## Phase 5 — Polish & Production Hardening (Ongoing)
+
+**Goal:** Production hardening, UX polish, and advanced platform capabilities.
 
 - [ ] Email verification
 - [ ] Password reset flow
@@ -110,7 +124,6 @@
 - [ ] CI/CD pipeline (GitHub Actions)
 - [ ] Production deployment (VPS + Nginx + TLS)
 - [ ] Performance optimization
-- [ ] Mobile-responsive polish
 - [ ] PWA support
 - [ ] Advanced analytics & charts
 - [ ] Data export (CSV/PDF)
@@ -125,4 +138,5 @@
 | Phase 1 | User can register, log workouts, track nutrition | Pass |
 | Phase 2 | OCR extracts body comp from InBody scan | ≥ 80% accuracy |
 | Phase 3 | User can compare 3+ products with price history | Pass |
-| Phase 4 | Production deployment with TLS and monitoring | Pass |
+| Phase 4 | Mobile app (iOS/Android) connects to API with camera scan & workout tracking | Pass |
+| Phase 5 | Production deployment with TLS and monitoring | Pass |

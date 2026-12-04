@@ -1,11 +1,18 @@
 package com.physiqo.ai.client;
 
+import com.physiqo.common.exception.AiServiceException;
+import com.physiqo.common.exception.ErrorCode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.MultipartBodyBuilder;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -25,9 +32,9 @@ public class AiServiceClient {
         if (cleanBaseUrl.endsWith("/")) {
             cleanBaseUrl = cleanBaseUrl.substring(0, cleanBaseUrl.length() - 1);
         }
-        org.springframework.http.client.SimpleClientHttpRequestFactory requestFactory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(java.time.Duration.ofSeconds(15));
-        requestFactory.setReadTimeout(java.time.Duration.ofSeconds(180));
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(Duration.ofSeconds(15));
+        requestFactory.setReadTimeout(Duration.ofSeconds(180));
 
         this.restClient = restClientBuilder
                 .requestFactory(requestFactory)
@@ -38,30 +45,60 @@ public class AiServiceClient {
 
     @SuppressWarnings("unchecked")
     public Map<String, Object> analyzeProgress(UUID requestId, Map<String, Object> payload) {
-        return restClient.post()
-                .uri("/api/v1/analysis/progress")
-                .header("X-Service-Key", serviceKey)
-                .header("X-Request-Id", requestId.toString())
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(payload)
-                .retrieve()
-                .body(Map.class);
+        try {
+            return restClient.post()
+                    .uri("/api/v1/analysis/progress")
+                    .header("X-Service-Key", serviceKey)
+                    .header("X-Request-Id", requestId.toString())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(payload)
+                    .retrieve()
+                    .body(Map.class);
+        } catch (RestClientException ex) {
+            log.error("AI progress analysis call failed [requestId={}]: {}", requestId, ex.getMessage(), ex);
+            throw new AiServiceException(ErrorCode.AI_SERVICE_UNAVAILABLE, "AI progress analysis service failed: " + ex.getMessage(), ex);
+        }
     }
 
     @SuppressWarnings("unchecked")
-    public Map<String, Object> estimateMeal(UUID requestId, String imageUrl) {
-        return restClient.post()
-                .uri("/api/v1/estimation/meal")
-                .header("X-Service-Key", serviceKey)
-                .header("X-Request-Id", requestId.toString())
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("image_url", imageUrl))
-                .retrieve()
-                .body(Map.class);
+    public Map<String, Object> estimateMeal(UUID requestId, byte[] fileBytes, String filename, String contentType) {
+        MultipartBodyBuilder builder = new MultipartBodyBuilder();
+        String safeName = (filename != null && !filename.isBlank()) ? filename : "meal.jpg";
+        MediaType partMediaType = MediaType.IMAGE_JPEG;
+        if (contentType != null && !contentType.isBlank()) {
+            try {
+                partMediaType = MediaType.parseMediaType(contentType);
+            } catch (IllegalArgumentException ignored) {
+                partMediaType = MediaType.IMAGE_JPEG;
+            }
+        }
+
+        ByteArrayResource resource = new ByteArrayResource(fileBytes) {
+            @Override
+            public String getFilename() {
+                return safeName;
+            }
+        };
+        builder.part("file", resource).contentType(partMediaType);
+
+        try {
+            return restClient.post()
+                    .uri("/api/v1/estimation/meal")
+                    .header("X-Service-Key", serviceKey)
+                    .header("X-Request-Id", requestId.toString())
+                    .contentType(MediaType.MULTIPART_FORM_DATA)
+                    .body(builder.build())
+                    .retrieve()
+                    .body(Map.class);
+        } catch (RestClientException ex) {
+            log.error("AI meal estimation call failed [requestId={}]: {}", requestId, ex.getMessage(), ex);
+            throw new AiServiceException(ErrorCode.AI_SERVICE_UNAVAILABLE, "AI meal estimation service failed: " + ex.getMessage(), ex);
+        }
     }
 
     @SuppressWarnings("unchecked")
-    public Map<String, Object> extractBodyComposition(UUID requestId, String imageBase64, String mimeType, String imageUrl, Double heightCm) {
+    public Map<String, Object> extractBodyComposition(
+            UUID requestId, String imageBase64, String mimeType, String imageUrl, Double heightCm) {
         Map<String, Object> payload = new HashMap<>();
         if (imageBase64 != null && !imageBase64.isBlank()) {
             payload.put("image_base64", imageBase64);
@@ -76,8 +113,8 @@ public class AiServiceClient {
             payload.put("height_cm", heightCm);
         }
 
-        log.info("➡️ Sending OCR extraction request to AI service [requestId={}]: base64Len={}, mimeType={}, imageUrl={}, heightCm={}",
-                requestId, imageBase64 != null ? imageBase64.length() : 0, mimeType, imageUrl, heightCm);
+        log.info("Sending OCR extraction request [requestId={}]: base64Len={}, mimeType={}, heightCm={}",
+                requestId, imageBase64 != null ? imageBase64.length() : 0, mimeType, heightCm);
 
         long start = System.currentTimeMillis();
         try {
@@ -90,13 +127,11 @@ public class AiServiceClient {
                     .retrieve()
                     .body(Map.class);
 
-            long duration = System.currentTimeMillis() - start;
-            log.info("⬅️ AI service OCR response received in {}ms [requestId={}]: {}", duration, requestId, response);
+            log.info("AI OCR response received in {}ms [requestId={}]", System.currentTimeMillis() - start, requestId);
             return response;
-        } catch (Exception e) {
-            long duration = System.currentTimeMillis() - start;
-            log.error("❌ AI service OCR request FAILED after {}ms [requestId={}]: error={}", duration, requestId, e.getMessage(), e);
-            throw e;
+        } catch (RestClientException ex) {
+            log.error("AI OCR request failed after {}ms [requestId={}]: {}", System.currentTimeMillis() - start, requestId, ex.getMessage(), ex);
+            throw new AiServiceException(ErrorCode.AI_SERVICE_UNAVAILABLE, "AI OCR service failed: " + ex.getMessage(), ex);
         }
     }
 }

@@ -34,8 +34,10 @@ public class FoodController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<Food> getFoodById(@PathVariable UUID id) {
-        Food food = foodService.getFoodById(id);
+    public ResponseEntity<Food> getFoodById(
+            @CurrentUser UserPrincipal currentUser,
+            @PathVariable UUID id) {
+        Food food = foodService.getFoodById(id, currentUser.getId());
         return ResponseEntity.ok(food);
     }
 

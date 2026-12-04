@@ -37,6 +37,7 @@ public class BodyCompositionMeasurement extends AuditableEntity {
 
     private BigDecimal confidence;
 
+    @Builder.Default
     @Column(name = "user_corrected", nullable = false)
     private boolean userCorrected = false;
 }

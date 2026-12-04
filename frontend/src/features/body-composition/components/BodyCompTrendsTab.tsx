@@ -32,10 +32,14 @@ export const BodyCompTrendsTab: React.FC<Props> = ({ reports, tapeMeasurements, 
   // Scan metrics available
   const scanMetricOptions = [
     { key: 'weight', label: 'Body Weight', aliases: ['weight', 'body_weight'], unit: 'kg' },
-    { key: 'body_fat_pct', label: 'Body Fat %', aliases: ['body_fat_pct', 'fat_pct', 'fat_percent'], unit: '%' },
+    { key: 'body_fat_pct', label: 'Body Fat %', aliases: ['body_fat_pct', 'body_fat_percentage', 'fat_pct', 'fat_percent'], unit: '%' },
     { key: 'body_fat_mass', label: 'Body Fat Mass', aliases: ['body_fat_mass', 'fat_mass'], unit: 'kg' },
     { key: 'skeletal_muscle_mass', label: 'Skeletal Muscle Mass', aliases: ['skeletal_muscle_mass', 'muscle_mass', 'smm'], unit: 'kg' },
+    { key: 'water_percentage', label: 'Body Water %', aliases: ['water_percentage', 'water_pct'], unit: '%' },
     { key: 'water_content', label: 'Water Content', aliases: ['water_content', 'tbw', 'total_body_water'], unit: 'kg' },
+    { key: 'visceral_fat_level', label: 'Visceral Fat Level', aliases: ['visceral_fat_level', 'visceral_fat'], unit: 'level' },
+    { key: 'bmr', label: 'BMR', aliases: ['bmr', 'basal_metabolic_rate'], unit: 'kcal' },
+    { key: 'bmi', label: 'BMI', aliases: ['bmi'], unit: 'kg/m²' },
   ];
 
   // Tape metrics available
@@ -45,6 +49,8 @@ export const BodyCompTrendsTab: React.FC<Props> = ({ reports, tapeMeasurements, 
     { key: 'chestCm', label: 'Chest', cmProp: 'chestCm' },
     { key: 'leftBicepCm', label: 'Left Bicep', cmProp: 'leftBicepCm' },
     { key: 'rightBicepCm', label: 'Right Bicep', cmProp: 'rightBicepCm' },
+    { key: 'leftForearmCm', label: 'Left Forearm', cmProp: 'leftForearmCm' },
+    { key: 'rightForearmCm', label: 'Right Forearm', cmProp: 'rightForearmCm' },
     { key: 'hipsCm', label: 'Hips', cmProp: 'hipsCm' },
     { key: 'leftThighCm', label: 'Left Thigh', cmProp: 'leftThighCm' },
     { key: 'rightThighCm', label: 'Right Thigh', cmProp: 'rightThighCm' },
@@ -63,9 +69,13 @@ export const BodyCompTrendsTab: React.FC<Props> = ({ reports, tapeMeasurements, 
 
       reports.forEach((rep) => {
         if (!rep.reportDate || !rep.measurements) return;
-        const matchingMeas = rep.measurements.find((m) =>
-          option.aliases.some((alias) => m.metricName?.toLowerCase().includes(alias))
-        );
+        const matchingMeas =
+          rep.measurements.find((m) =>
+            option.aliases.some((alias) => m.metricName?.toLowerCase() === alias)
+          ) ||
+          rep.measurements.find((m) =>
+            option.aliases.some((alias) => m.metricName?.toLowerCase().includes(alias))
+          );
 
         if (matchingMeas && matchingMeas.metricValue != null && !isNaN(matchingMeas.metricValue)) {
           points.push({
@@ -434,7 +444,7 @@ export const BodyCompTrendsTab: React.FC<Props> = ({ reports, tapeMeasurements, 
 
               {/* Hover Tooltip Overlay */}
               {hoveredPoint && (
-                <div className="absolute top-2 right-4 bg-surface-900 border border-indigo-500/50 p-2.5 rounded-xl shadow-xl text-xs space-y-0.5">
+                <div className="absolute top-2 right-4 bg-white dark:bg-surface-900 border border-indigo-500/50 p-2.5 rounded-xl shadow-xl text-xs space-y-0.5">
                   <div className="text-[10px] text-surface-500 dark:text-surface-400">{hoveredPoint.dateStr}</div>
                   <div className="text-sm font-bold text-surface-900 dark:text-surface-100">
                     {hoveredPoint.value.toFixed(1)} {hoveredPoint.unit}

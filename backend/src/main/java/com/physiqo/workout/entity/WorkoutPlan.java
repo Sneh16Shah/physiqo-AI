@@ -31,11 +31,13 @@ public class WorkoutPlan extends AuditableEntity {
     private String goal;
     private String difficulty;
 
+    @Builder.Default
     @Column(name = "target_frequency_days")
     private Integer targetFrequencyDays = 4;
 
+    @Builder.Default
     @Column(name = "is_active", nullable = false)
-    private boolean active = true;
+    private Boolean active = true;
 
     @OneToMany(mappedBy = "plan", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     @OrderBy("dayNumber ASC")

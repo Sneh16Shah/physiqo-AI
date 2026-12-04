@@ -33,5 +33,6 @@ public class UpdateProfileRequest {
     @Pattern(regexp = "^(METRIC|IMPERIAL)$", message = "Unit preference must be METRIC or IMPERIAL")
     private String unitPreference;
 
+    @Size(max = 50, message = "Timezone cannot exceed 50 characters")
     private String timezone;
 }

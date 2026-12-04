@@ -14,12 +14,15 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+import software.amazon.awssdk.core.ResponseBytes;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
 import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
-import software.amazon.awssdk.services.s3.model.PutBucketPolicyRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 import java.io.InputStream;
@@ -37,57 +40,30 @@ public class MinioStorageService implements StorageService {
     @Value("${minio.bucket:physiqo-uploads}")
     private String bucket;
 
-    @Value("${minio.endpoint:http://localhost:9000}")
-    private String minioEndpoint;
-
     private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
             "image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/webp",
             "application/pdf", "application/msword",
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "application/octet-stream"
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+
+    private static final Set<String> ALLOWED_EXTENSIONS = Set.of(
+            ".jpg", ".jpeg", ".png", ".webp", ".pdf", ".doc", ".docx"
     );
 
     @PostConstruct
     public void ensureBucketExists() {
         try {
             s3Client.headBucket(HeadBucketRequest.builder().bucket(bucket).build());
-            setBucketPublicPolicy();
         } catch (NoSuchBucketException e) {
-            log.info("Bucket '{}' does not exist in MinIO. Creating...", bucket);
+            log.info("Bucket '{}' does not exist in MinIO. Creating private bucket...", bucket);
             try {
                 s3Client.createBucket(CreateBucketRequest.builder().bucket(bucket).build());
-                setBucketPublicPolicy();
                 log.info("Bucket '{}' created successfully.", bucket);
             } catch (Exception createEx) {
                 log.error("Failed to create MinIO bucket '{}': {}", bucket, createEx.getMessage());
             }
         } catch (Exception e) {
             log.warn("MinIO bucket status check exception: {}", e.getMessage());
-        }
-    }
-
-    private void setBucketPublicPolicy() {
-        try {
-            String policyJson = """
-                    {
-                      "Version": "2012-10-17",
-                      "Statement": [
-                        {
-                          "Effect": "Allow",
-                          "Principal": "*",
-                          "Action": ["s3:GetObject"],
-                          "Resource": ["arn:aws:s3:::%s/*"]
-                        }
-                      ]
-                    }
-                    """.formatted(bucket);
-            s3Client.putBucketPolicy(PutBucketPolicyRequest.builder()
-                    .bucket(bucket)
-                    .policy(policyJson)
-                    .build());
-            log.info("Set public read policy on MinIO bucket '{}'", bucket);
-        } catch (Exception e) {
-            log.warn("Failed to set public policy on bucket '{}': {}", bucket, e.getMessage());
         }
     }
 
@@ -107,21 +83,22 @@ public class MinioStorageService implements StorageService {
         String ext = originalFilename.contains(".") ? originalFilename.substring(originalFilename.lastIndexOf(".")).toLowerCase() : "";
 
         boolean isAllowedType = contentType != null && ALLOWED_CONTENT_TYPES.contains(contentType.toLowerCase());
-        boolean isAllowedExt = Set.of(".jpg", ".jpeg", ".png", ".webp", ".pdf", ".doc", ".docx").contains(ext);
+        boolean isAllowedExt = ALLOWED_EXTENSIONS.contains(ext);
 
-        if (!isAllowedType && !isAllowedExt) {
+        if (!isAllowedType || (!ext.isEmpty() && !isAllowedExt)) {
             throw new ValidationException("Unsupported file type: " + contentType + " (file: " + originalFilename + ")");
         }
 
         ensureBucketExists();
 
         String objectKey = String.format("%s/%s/%s%s", userId, category.toLowerCase(), UUID.randomUUID(), ext);
+        String resolvedContentType = contentType != null ? contentType : "image/jpeg";
 
         try (InputStream inputStream = file.getInputStream()) {
             PutObjectRequest putObjectRequest = PutObjectRequest.builder()
                     .bucket(bucket)
                     .key(objectKey)
-                    .contentType(contentType != null ? contentType : "application/octet-stream")
+                    .contentType(resolvedContentType)
                     .contentLength(file.getSize())
                     .build();
 
@@ -136,13 +113,13 @@ public class MinioStorageService implements StorageService {
                 .bucket(bucket)
                 .objectKey(objectKey)
                 .originalFilename(originalFilename)
-                .contentType(contentType != null ? contentType : "application/octet-stream")
+                .contentType(resolvedContentType)
                 .sizeBytes(file.getSize())
                 .category(category.toUpperCase())
                 .build();
 
         UploadedFile saved = fileRepository.save(uploadedFile);
-        String url = String.format("%s/%s/%s", minioEndpoint, bucket, objectKey);
+        String url = "/api/v1/files/" + saved.getId() + "/content";
 
         return FileResponseDto.builder()
                 .id(saved.getId())
@@ -159,8 +136,47 @@ public class MinioStorageService implements StorageService {
     @Transactional(readOnly = true)
     public String getPresignedUrl(UUID fileId) {
         UploadedFile file = fileRepository.findById(fileId)
-                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.INTERNAL_ERROR, "Uploaded file not found: " + fileId));
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.NOT_FOUND_FILE, "Uploaded file not found: " + fileId));
 
-        return String.format("%s/%s/%s", minioEndpoint, file.getBucket(), file.getObjectKey());
+        return "/api/v1/files/" + file.getId() + "/content";
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public FileContent getFileContent(UUID fileId, UUID userId) {
+        UploadedFile file = fileRepository.findById(fileId)
+                .filter(f -> f.getUserId().equals(userId))
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.NOT_FOUND_FILE, "Uploaded file not found: " + fileId));
+
+        try {
+            ResponseBytes<GetObjectResponse> response = s3Client.getObjectAsBytes(
+                    GetObjectRequest.builder()
+                            .bucket(file.getBucket())
+                            .key(file.getObjectKey())
+                            .build()
+            );
+            return new FileContent(response.asByteArray(), file.getContentType(), file.getOriginalFilename());
+        } catch (Exception ex) {
+            log.error("Failed to fetch file {} from MinIO: {}", fileId, ex.getMessage(), ex);
+            throw new StorageException(ErrorCode.STORAGE_UPLOAD_FAILED, "Failed to read stored file", ex);
+        }
+    }
+
+    @Override
+    @Transactional
+    public void deleteFile(UUID fileId, UUID userId) {
+        UploadedFile file = fileRepository.findById(fileId)
+                .filter(f -> f.getUserId().equals(userId))
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.NOT_FOUND_FILE, "Uploaded file not found: " + fileId));
+
+        try {
+            s3Client.deleteObject(DeleteObjectRequest.builder()
+                    .bucket(file.getBucket())
+                    .key(file.getObjectKey())
+                    .build());
+        } catch (Exception ex) {
+            log.warn("Failed to delete object '{}' from MinIO bucket '{}': {}", file.getObjectKey(), file.getBucket(), ex.getMessage());
+        }
+        fileRepository.delete(file);
     }
 }

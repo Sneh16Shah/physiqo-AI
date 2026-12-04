@@ -10,13 +10,14 @@ interface ScanUploadProps {
 }
 
 export const ScanUpload: React.FC<ScanUploadProps> = ({ onUploadSuccess, uploading, setUploading, onUpload }) => {
-  const [reportType, setReportType] = useState('dexa');
+  const [reportType, setReportType] = useState('INBODY');
   const [dragActive, setDragActive] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [uploadProgress, setUploadProgress] = useState<{ current: number; total: number } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const acceptedFormats = "image/*,application/pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  const acceptedFormats = 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp';
+  const maxFileBytes = 15 * 1024 * 1024;
 
   const handleDrag = (e: React.DragEvent) => {
     e.preventDefault();
@@ -45,15 +46,19 @@ export const ScanUpload: React.FC<ScanUploadProps> = ({ onUploadSuccess, uploadi
   };
 
   const addFiles = (newFiles: File[]) => {
-    const valid = newFiles.filter(file => {
-      if (file.size > 50 * 1024 * 1024) {
-        toast.error(`File ${file.name} exceeds 50MB size limit.`, 'File Too Large');
+    const valid = newFiles.filter((file) => {
+      if (!file.type.startsWith('image/')) {
+        toast.error(`File ${file.name} must be an image (JPG, PNG, or WEBP).`, 'Unsupported File Type');
+        return false;
+      }
+      if (file.size > maxFileBytes) {
+        toast.error(`File ${file.name} exceeds 15 MB size limit.`, 'File Too Large');
         return false;
       }
       return true;
     });
 
-    setSelectedFiles(prev => [...prev, ...valid]);
+    setSelectedFiles((prev) => [...prev, ...valid]);
   };
 
   const removeFile = (index: number) => {
@@ -78,9 +83,9 @@ export const ScanUpload: React.FC<ScanUploadProps> = ({ onUploadSuccess, uploadi
         if (res) {
           results.push(res);
         }
-      } catch (error) {
-        console.error(`Upload failed for ${fileToUpload.name}:`, error);
-        toast.error(`Failed to process ${fileToUpload.name}`, 'Upload Error');
+      } catch (error: any) {
+        const msg = error?.response?.data?.message || `Failed to process ${fileToUpload.name}`;
+        toast.error(msg, 'Upload Error');
       }
     }
 
@@ -160,20 +165,21 @@ export const ScanUpload: React.FC<ScanUploadProps> = ({ onUploadSuccess, uploadi
     <div className="p-6 bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-xl shadow-xl space-y-6">
       <div className="flex justify-between items-center">
         <h2 className="text-xl font-bold text-surface-900 dark:text-surface-100">Upload Body Composition Scan</h2>
-        <span className="text-xs bg-surface-100 dark:bg-surface-800 text-surface-300 px-3 py-1 rounded-full border border-surface-700">
-          Supports PNG, JPG, PDF, DOC, DOCX
+        <span className="text-xs bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 px-3 py-1 rounded-full border border-surface-200 dark:border-surface-700">
+          Supports PNG, JPG, WEBP (up to 15MB)
         </span>
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-surface-300 mb-2">Report Type</label>
+        <label className="block text-sm font-medium text-surface-700 dark:text-surface-300 mb-2">Report Type</label>
         <select
           value={reportType}
           onChange={(e) => setReportType(e.target.value)}
           className="w-full px-4 py-2.5 bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 rounded-lg text-surface-900 dark:text-surface-100 font-medium focus:ring-2 focus:ring-brand-500 focus:outline-none cursor-pointer"
         >
-          <option value="dexa" className="bg-surface-900 text-surface-900 dark:text-surface-100">DEXA Scan</option>
-          <option value="inbody" className="bg-surface-900 text-surface-900 dark:text-surface-100">InBody Scan</option>
+          <option value="INBODY">InBody / Smart Scale Scan</option>
+          <option value="DEXA">DEXA Scan</option>
+          <option value="OTHER">Other Scan Display</option>
         </select>
       </div>
 
@@ -196,11 +202,11 @@ export const ScanUpload: React.FC<ScanUploadProps> = ({ onUploadSuccess, uploadi
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 0115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
             </svg>
           </div>
-          <div className="flex text-sm text-surface-300 justify-center">
-            <span className="font-semibold text-brand-400 hover:text-brand-300">
-              Upload file(s)
+          <div className="flex text-sm text-surface-600 dark:text-surface-300 justify-center">
+            <span className="font-semibold text-brand-600 dark:text-brand-400 hover:text-brand-500">
+              Upload scan image(s)
             </span>
-            <span className="pl-1 text-surface-400">or drag and drop</span>
+            <span className="pl-1 text-surface-500 dark:text-surface-400">or drag and drop</span>
             <input
               id="file-upload"
               name="file-upload"
@@ -212,7 +218,7 @@ export const ScanUpload: React.FC<ScanUploadProps> = ({ onUploadSuccess, uploadi
               accept={acceptedFormats}
             />
           </div>
-          <p className="text-xs text-surface-400">Select one or multiple images, PDF reports, or DOC files (up to 15MB each)</p>
+          <p className="text-xs text-surface-500 dark:text-surface-400">Select one or multiple scan photos (JPG, PNG, WEBP up to 15MB each)</p>
         </div>
       </div>
 
@@ -220,10 +226,10 @@ export const ScanUpload: React.FC<ScanUploadProps> = ({ onUploadSuccess, uploadi
       {selectedFiles.length > 0 && (
         <div className="space-y-3 pt-2">
           <div className="flex justify-between items-center">
-            <h3 className="text-sm font-semibold text-surface-200">Selected Files ({selectedFiles.length})</h3>
+            <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">Selected Files ({selectedFiles.length})</h3>
             <button
               onClick={() => setSelectedFiles([])}
-              className="text-xs text-surface-400 hover:text-red-400 transition-colors"
+              className="text-xs text-surface-500 dark:text-surface-400 hover:text-red-500 transition-colors cursor-pointer"
             >
               Clear All
             </button>

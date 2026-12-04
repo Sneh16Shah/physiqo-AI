@@ -4,11 +4,14 @@ import io.jsonwebtoken.*;
 import io.jsonwebtoken.security.Keys;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -18,16 +21,26 @@ import java.util.UUID;
 @Component
 public class JwtTokenProvider {
 
-    private final SecretKey key;
-    private final long expirationMs = 15 * 60 * 1000; // 15 minutes per docs/SECURITY.md §1
+    private static final Set<String> KNOWN_DEV_SECRETS = Set.of(
+            "dev-jwt-secret-change-in-production",
+            "dev-jwt-secret-change-in-production-must-be-at-least-256-bits-long"
+    );
 
-    public JwtTokenProvider(@Value("${jwt.secret:dev-jwt-secret-change-in-production-must-be-at-least-256-bits-long}") String jwtSecret) {
-        // Ensure key length is adequate for HS256 (32 bytes)
+    private final SecretKey key;
+    private final long expirationMs = 15 * 60 * 1000L;
+
+    public JwtTokenProvider(
+            @Value("${jwt.secret:dev-jwt-secret-change-in-production-must-be-at-least-256-bits-long}") String jwtSecret,
+            Environment env) {
+        if (jwtSecret == null || jwtSecret.isBlank()) {
+            throw new IllegalStateException("JWT_SECRET must be configured and non-empty");
+        }
         byte[] keyBytes = jwtSecret.getBytes(StandardCharsets.UTF_8);
         if (keyBytes.length < 32) {
-            byte[] padded = new byte[32];
-            System.arraycopy(keyBytes, 0, padded, 0, keyBytes.length);
-            keyBytes = padded;
+            throw new IllegalStateException("JWT_SECRET must be at least 32 bytes (256 bits) for HS256");
+        }
+        if (env.acceptsProfiles(Profiles.of("prod")) && KNOWN_DEV_SECRETS.contains(jwtSecret.trim())) {
+            throw new IllegalStateException("Default development JWT_SECRET is forbidden in production profile");
         }
         this.key = Keys.hmacShaKeyFor(keyBytes);
     }

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { BodyCompConfirmItem } from '../../../api/ai.api';
 
 export interface MeasurementItem {
   name: string;
@@ -12,10 +13,18 @@ export interface MeasurementItem {
 
 interface ExtractionReviewProps {
   data: any;
-  onConfirm: (measurements: Record<string, any>) => void;
+  onConfirm: (measurements: BodyCompConfirmItem[], reportDate: string) => void;
   onCancel: () => void;
   isSaving: boolean;
 }
+
+const getLocalDateString = (): string => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
 
 // Mandatory field keys — at least these must have values before confirm
 const MANDATORY_KEYS = new Set(['weight', 'skeletal_muscle_mass']);
@@ -48,6 +57,7 @@ function isMandatoryField(name: string): boolean {
 
 export const ExtractionReview: React.FC<ExtractionReviewProps> = ({ data, onConfirm, onCancel, isSaving }) => {
   const [items, setItems] = useState<MeasurementItem[]>([]);
+  const [reportDate, setReportDate] = useState<string>(data?.reportDate || getLocalDateString());
 
   const derivedFieldsSet = new Set<string>(
     Array.isArray(data?.derivedFields) ? data.derivedFields : []
@@ -234,13 +244,18 @@ export const ExtractionReview: React.FC<ExtractionReviewProps> = ({ data, onConf
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canConfirm) return;
-    const resultObj: Record<string, any> = {};
+    const payload: BodyCompConfirmItem[] = [];
     items.forEach((item) => {
       if (item.value !== '' && item.value !== null && item.value !== undefined) {
-        resultObj[item.name] = typeof item.value === 'number' ? item.value : parseFloat(String(item.value)) || 0;
+        payload.push({
+          metricName: item.name,
+          metricValue: typeof item.value === 'number' ? item.value : parseFloat(String(item.value)) || 0,
+          metricUnit: item.unit,
+          confidence: item.confidence,
+        });
       }
     });
-    onConfirm(resultObj);
+    onConfirm(payload, reportDate);
   };
 
   const overallConfidence: number = typeof data?.aiConfidence === 'number' ? data.aiConfidence : 0.85;
@@ -312,24 +327,24 @@ export const ExtractionReview: React.FC<ExtractionReviewProps> = ({ data, onConf
 
       {/* Low Confidence Warning Alert */}
       {overallConfidence < 0.70 && (
-        <div className="mb-6 p-4 rounded-xl bg-amber-950/40 border border-amber-500/30 text-amber-200 flex items-start gap-3 shadow-inner">
-          <svg className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" viewBox="0 0 20 20" fill="currentColor">
+        <div className="mb-6 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 flex items-start gap-3">
+          <svg className="w-5 h-5 text-amber-500 dark:text-amber-400 shrink-0 mt-0.5" viewBox="0 0 20 20" fill="currentColor">
             <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
           </svg>
           <div className="text-sm">
-            <span className="font-semibold text-amber-300">Review Carefully:</span> AI confidence is low. Please review and update the values below carefully.
+            <span className="font-semibold text-amber-900 dark:text-amber-300">Review Carefully:</span> AI confidence is low. Please review and update the values below carefully.
           </div>
         </div>
       )}
 
       {/* Missing Mandatory Warning */}
       {!canConfirm && (
-        <div className="mb-6 p-4 rounded-xl bg-rose-950/40 border border-rose-500/30 text-rose-200 flex items-start gap-3 shadow-inner">
-          <svg className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" viewBox="0 0 20 20" fill="currentColor">
+        <div className="mb-6 p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-500/30 text-rose-800 dark:text-rose-200 flex items-start gap-3">
+          <svg className="w-5 h-5 text-rose-500 dark:text-rose-400 shrink-0 mt-0.5" viewBox="0 0 20 20" fill="currentColor">
             <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
           </svg>
           <div className="text-sm">
-            <span className="font-semibold text-rose-300">Required fields missing:</span>{' '}
+            <span className="font-semibold text-rose-900 dark:text-rose-300">Required fields missing:</span>{' '}
             {missingMandatory.join(', ')}. Please fill in all required fields (★) before confirming.
           </div>
         </div>
@@ -337,6 +352,17 @@ export const ExtractionReview: React.FC<ExtractionReviewProps> = ({ data, onConf
 
       {/* Form List */}
       <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950">
+          <label className="text-sm font-medium text-surface-700 dark:text-surface-300">Report Date</label>
+          <input
+            type="date"
+            value={reportDate}
+            max={getLocalDateString()}
+            onChange={(e) => setReportDate(e.target.value)}
+            required
+            className="px-3 py-1.5 rounded-lg border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-900 text-sm text-surface-900 dark:text-surface-100 focus:outline-none focus:border-brand-500"
+          />
+        </div>
         <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
           {items.map((item, idx) => {
             const isEmpty = item.value === '' || item.value === null || item.value === undefined;
@@ -357,8 +383,8 @@ export const ExtractionReview: React.FC<ExtractionReviewProps> = ({ data, onConf
                     isMissingMandatory ? 'bg-rose-400 animate-pulse' : item.isMandatory ? 'bg-amber-400' : 'bg-brand-400'
                   }`}></span>
                   {item.isMandatory ? (
-                    <span className="text-sm font-medium text-surface-200">
-                      <span className="text-amber-400 mr-1">★</span>
+                    <span className="text-sm font-medium text-surface-800 dark:text-surface-200">
+                      <span className="text-amber-500 dark:text-amber-400 mr-1">★</span>
                       {item.label}
                     </span>
                   ) : (
@@ -367,7 +393,7 @@ export const ExtractionReview: React.FC<ExtractionReviewProps> = ({ data, onConf
                       value={item.label}
                       placeholder="Metric Name"
                       onChange={(e) => handleLabelChange(idx, e.target.value)}
-                      className="bg-transparent border-b border-surface-700 hover:border-surface-500 focus:border-brand-400 focus:outline-none text-sm font-medium text-surface-200 w-full px-1 py-0.5 transition-colors"
+                      className="bg-transparent border-b border-surface-300 dark:border-surface-700 hover:border-surface-400 dark:hover:border-surface-500 focus:border-brand-500 focus:outline-none text-sm font-medium text-surface-800 dark:text-surface-200 w-full px-1 py-0.5 transition-colors"
                     />
                   )}
                 </div>
@@ -381,10 +407,10 @@ export const ExtractionReview: React.FC<ExtractionReviewProps> = ({ data, onConf
                       placeholder={isMissingMandatory ? 'Required' : '0.0'}
                       value={item.value}
                       onChange={(e) => handleValueChange(idx, e.target.value)}
-                      className={`w-full px-3 py-2 bg-surface-900 border rounded-lg text-sm text-surface-900 dark:text-surface-100 placeholder-surface-500 focus:outline-none focus:ring-1 transition-all font-mono ${
+                      className={`w-full px-3 py-2 bg-white dark:bg-surface-900 border rounded-lg text-sm text-surface-900 dark:text-surface-100 placeholder-surface-400 focus:outline-none focus:ring-1 transition-all font-mono ${
                         isMissingMandatory
                           ? 'border-rose-500/50 focus:border-rose-400 focus:ring-rose-400 placeholder-rose-400/50'
-                          : 'border-surface-700 focus:border-brand-500 focus:ring-brand-500'
+                          : 'border-surface-200 dark:border-surface-700 focus:border-brand-500 focus:ring-brand-500'
                       }`}
                     />
                   </div>
@@ -393,17 +419,17 @@ export const ExtractionReview: React.FC<ExtractionReviewProps> = ({ data, onConf
                   <select
                     value={item.unit}
                     onChange={(e) => handleUnitChange(idx, e.target.value)}
-                    className="px-2.5 py-2 bg-surface-900 border border-surface-700 rounded-lg text-xs font-semibold text-surface-300 focus:outline-none focus:border-brand-500"
+                    className="px-2.5 py-2 bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-lg text-xs font-semibold text-surface-700 dark:text-surface-300 focus:outline-none focus:border-brand-500"
                   >
-                    <option value="kg" className="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100">kg</option>
-                    <option value="%" className="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100">%</option>
-                    <option value="lbs" className="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100">lbs</option>
-                    <option value="kg/m²" className="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100">kg/m²</option>
-                    <option value="kcal" className="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100">kcal</option>
-                    <option value="level" className="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100">level</option>
-                    <option value="score" className="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100">score</option>
-                    <option value="ratio" className="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100">ratio</option>
-                    <option value="cm" className="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100">cm</option>
+                    <option value="kg">kg</option>
+                    <option value="%">%</option>
+                    <option value="lbs">lbs</option>
+                    <option value="kg/m²">kg/m²</option>
+                    <option value="kcal">kcal</option>
+                    <option value="level">level</option>
+                    <option value="score">score</option>
+                    <option value="ratio">ratio</option>
+                    <option value="cm">cm</option>
                   </select>
 
                   <div className="hidden md:block w-20 text-right">
@@ -451,7 +477,7 @@ export const ExtractionReview: React.FC<ExtractionReviewProps> = ({ data, onConf
             type="button"
             onClick={onCancel}
             disabled={isSaving}
-            className="px-5 py-2.5 rounded-xl border border-surface-700 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-200 text-sm font-medium transition-all focus:outline-none"
+            className="px-5 py-2.5 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-200 text-sm font-medium transition-all focus:outline-none cursor-pointer"
           >
             Cancel
           </button>

@@ -50,8 +50,10 @@ public class BodyMeasurementService {
     @Transactional(readOnly = true)
     public Page<BodyTapeMeasurementDto> getMeasurements(UUID userId, Instant from, Instant to, Pageable pageable) {
         Page<BodyMeasurement> page;
-        if (from != null && to != null) {
-            page = measurementRepository.findByUserIdAndMeasuredAtBetween(userId, from, to, pageable);
+        if (from != null || to != null) {
+            Instant start = from != null ? from : Instant.EPOCH;
+            Instant end = to != null ? to : Instant.parse("2100-01-01T00:00:00Z");
+            page = measurementRepository.findByUserIdAndMeasuredAtBetween(userId, start, end, pageable);
         } else {
             page = measurementRepository.findByUserId(userId, pageable);
         }

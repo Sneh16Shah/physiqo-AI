@@ -315,7 +315,7 @@ const BodyDiagramSvg: React.FC<{ diagramType: string }> = ({ diagramType }) => {
         )}
       </svg>
 
-      <div className="absolute bottom-2 right-2 bg-surface-900/90 border border-surface-200 dark:border-surface-800 px-2 py-0.5 rounded text-[10px] text-amber-400 font-mono flex items-center gap-1 shadow">
+      <div className="absolute bottom-2 right-2 bg-white/90 dark:bg-surface-900/90 border border-surface-200 dark:border-surface-800 px-2 py-0.5 rounded text-[10px] text-amber-600 dark:text-amber-400 font-mono flex items-center gap-1 shadow">
         <span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block animate-pulse"></span>
         Tape Placement
       </div>
@@ -350,20 +350,20 @@ export const MeasurementGuideModal: React.FC<Props> = ({ guideKey, onClose }) =>
       onClick={onClose}
     >
       <div 
-        className="relative my-auto bg-surface-900 border border-surface-700/80 rounded-2xl max-w-lg w-full max-h-[85vh] flex flex-col shadow-2xl animate-in fade-in zoom-in-95 duration-150 overflow-hidden"
+        className="relative my-auto bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-700/80 rounded-2xl max-w-lg w-full max-h-[85vh] flex flex-col shadow-2xl animate-in fade-in zoom-in-95 duration-150 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Pinned Absolute Top-Right Close Button */}
         <button
           onClick={onClose}
           aria-label="Close guide"
-          className="absolute top-3.5 right-3.5 z-20 w-9 h-9 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 bg-surface-100 dark:bg-surface-800/90 hover:bg-surface-200 dark:hover:bg-surface-700 rounded-full border border-surface-600 transition-all flex items-center justify-center font-bold text-base shadow-lg cursor-pointer"
+          className="absolute top-3.5 right-3.5 z-20 w-9 h-9 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 bg-surface-100 dark:bg-surface-800/90 hover:bg-surface-200 dark:hover:bg-surface-700 rounded-full border border-surface-300 dark:border-surface-600 transition-all flex items-center justify-center font-bold text-base shadow-lg cursor-pointer"
         >
           ✕
         </button>
 
         {/* Header */}
-        <div className="flex justify-between items-center px-5 py-4 pr-14 border-b border-surface-200 dark:border-surface-800 bg-surface-900 shrink-0">
+        <div className="flex justify-between items-center px-5 py-4 pr-14 border-b border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 shrink-0">
           <div>
             <div className="flex items-center gap-2">
               <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-indigo-500/20 text-indigo-400">
@@ -422,7 +422,7 @@ export const MeasurementGuideModal: React.FC<Props> = ({ guideKey, onClose }) =>
         </div>
 
         {/* Sticky Footer */}
-        <div className="p-3.5 px-5 border-t border-surface-200 dark:border-surface-800 bg-surface-900 shrink-0 flex justify-end">
+        <div className="p-3.5 px-5 border-t border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 shrink-0 flex justify-end">
           <button
             onClick={onClose}
             className="px-5 py-2 bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold rounded-xl shadow-lg shadow-brand-600/20 transition-all cursor-pointer"

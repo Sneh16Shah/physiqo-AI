@@ -16,13 +16,13 @@ import java.util.UUID;
 public interface ExerciseRepository extends JpaRepository<Exercise, UUID> {
 
     @Query(value = "SELECT e FROM Exercise e WHERE " +
-           "(:category IS NULL OR e.category = :category OR e.equipment = :category) AND " +
-           "(:equipment IS NULL OR e.equipment = :equipment) AND " +
+           "(:category IS NULL OR LOWER(e.category) = :category OR LOWER(e.equipment) = :category) AND " +
+           "(:equipment IS NULL OR LOWER(e.equipment) = :equipment) AND " +
            "(:search IS NULL OR LOWER(e.name) LIKE :search) AND " +
            "(e.custom = false OR (:userId IS NOT NULL AND e.createdBy = :userId))",
            countQuery = "SELECT count(e) FROM Exercise e WHERE " +
-           "(:category IS NULL OR e.category = :category OR e.equipment = :category) AND " +
-           "(:equipment IS NULL OR e.equipment = :equipment) AND " +
+           "(:category IS NULL OR LOWER(e.category) = :category OR LOWER(e.equipment) = :category) AND " +
+           "(:equipment IS NULL OR LOWER(e.equipment) = :equipment) AND " +
            "(:search IS NULL OR LOWER(e.name) LIKE :search) AND " +
            "(e.custom = false OR (:userId IS NOT NULL AND e.createdBy = :userId))")
     Page<Exercise> searchExercises(

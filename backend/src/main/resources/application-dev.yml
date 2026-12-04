@@ -18,7 +18,7 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
-      # No password in dev per docker-compose.yml
+      password: ${REDIS_PASSWORD:physiqo_redis_dev}
 
   # ── DevTools (hot reload) ────────────────────────────────────────────────────
   devtools:

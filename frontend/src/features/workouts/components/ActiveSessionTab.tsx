@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { workoutApi } from '../../../api/workout.api';
+import { toast } from '../../../stores/toastStore';
 
 export interface ActiveSet {
   id?: string;
@@ -76,7 +77,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
       exercises: [
         {
           exerciseId: 'default-bench',
-          exerciseName: 'Barbell Bench Press',
+          exerciseName: 'Bench Press',
           sets: [
             { setNumber: 1, weightKg: 60, reps: 10, completed: false },
             { setNumber: 2, weightKg: 70, reps: 8, completed: false },
@@ -214,12 +215,12 @@ export const ActiveSessionTab: React.FC<Props> = ({
         }
       }
       setActiveSession(null);
+      toast.success('Workout session saved to history.', 'Workout Complete');
       onSessionFinished();
     } catch (err: any) {
       console.error('Failed to save completed workout session:', err);
-      // Gracefully finish session on UI even if endpoint requires mock persistence
-      setActiveSession(null);
-      onSessionFinished();
+      const msg = err?.response?.data?.message || 'Could not save workout session. Please retry.';
+      toast.error(msg, 'Save Error');
     } finally {
       setFinishing(false);
     }
@@ -262,13 +263,26 @@ export const ActiveSessionTab: React.FC<Props> = ({
           </div>
         </div>
 
-        <button
-          onClick={handleFinishSession}
-          disabled={finishing}
-          className="w-full sm:w-auto px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-surface-900 dark:text-surface-100 rounded-xl text-xs font-bold transition-all shadow-lg shadow-emerald-600/20 cursor-pointer flex items-center justify-center gap-2"
-        >
-          {finishing ? 'Saving...' : '✓ Finish Workout Session'}
-        </button>
+        <div className="flex w-full sm:w-auto items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveSession(null);
+              toast.info('Active workout session discarded.', 'Session Discarded');
+            }}
+            disabled={finishing}
+            className="px-3.5 py-2.5 rounded-xl bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-500/25 text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+          >
+            Discard
+          </button>
+          <button
+            onClick={handleFinishSession}
+            disabled={finishing}
+            className="flex-1 sm:flex-none px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-emerald-600/20 cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            {finishing ? 'Saving...' : '✓ Finish Workout Session'}
+          </button>
+        </div>
       </div>
 
       {/* Exercises Logger List */}
@@ -278,7 +292,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
             key={exIdx}
             className="bg-surface-50 dark:bg-surface-950 rounded-2xl border border-surface-200 dark:border-surface-800 overflow-hidden shadow-lg"
           >
-            <div className="p-4 bg-surface-900 border-b border-surface-200 dark:border-surface-800 flex justify-between items-center">
+            <div className="p-4 bg-white dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 flex justify-between items-center">
               <h4 className="text-base font-bold text-surface-900 dark:text-surface-100">{exItem.exerciseName}</h4>
               <button
                 type="button"
@@ -323,13 +337,13 @@ export const ActiveSessionTab: React.FC<Props> = ({
                     step="0.5"
                     value={set.weightKg}
                     onChange={(e) => handleUpdateSet(exIdx, setIdx, 'weightKg', e.target.value)}
-                    className="w-full bg-surface-900 border border-surface-700 rounded-lg px-2 py-1 text-center text-surface-900 dark:text-surface-100 text-sm font-mono focus:outline-none focus:border-brand-500"
+                    className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-2 py-1 text-center text-surface-900 dark:text-surface-100 text-sm font-mono focus:outline-none focus:border-brand-500"
                   />
                   <input
                     type="number"
                     value={set.reps}
                     onChange={(e) => handleUpdateSet(exIdx, setIdx, 'reps', e.target.value)}
-                    className="w-full bg-surface-900 border border-surface-700 rounded-lg px-2 py-1 text-center text-surface-900 dark:text-surface-100 text-sm font-mono focus:outline-none focus:border-brand-500"
+                    className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-2 py-1 text-center text-surface-900 dark:text-surface-100 text-sm font-mono focus:outline-none focus:border-brand-500"
                   />
                   <div className="flex justify-center">
                     <button
@@ -337,7 +351,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
                       onClick={() => handleUpdateSet(exIdx, setIdx, 'completed', null)}
                       className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs transition-all cursor-pointer ${
                         set.completed
-                          ? 'bg-emerald-500 text-surface-900 dark:text-surface-100 shadow-md shadow-emerald-500/30'
+                          ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30'
                           : 'bg-surface-100 dark:bg-surface-800 text-surface-500 dark:text-surface-400 hover:bg-surface-200 dark:hover:bg-surface-700 hover:text-surface-900 dark:hover:text-surface-100'
                       }`}
                     >
@@ -371,7 +385,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
 
       <button
         onClick={onOpenExercisePicker}
-        className="w-full py-3.5 bg-surface-50 dark:bg-surface-950 hover:bg-surface-900 text-brand-400 border border-surface-200 dark:border-surface-800 hover:border-brand-500 rounded-2xl font-bold text-sm transition-all cursor-pointer flex items-center justify-center gap-2 shadow-lg"
+        className="w-full py-3.5 bg-surface-50 dark:bg-surface-950 hover:bg-surface-100 dark:hover:bg-surface-900 text-brand-600 dark:text-brand-400 border border-surface-200 dark:border-surface-800 hover:border-brand-500 rounded-2xl font-bold text-sm transition-all cursor-pointer flex items-center justify-center gap-2 shadow-lg"
       >
         <span>➕</span> Add Exercise to Workout
       </button>

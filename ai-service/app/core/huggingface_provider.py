@@ -1,11 +1,13 @@
 from typing import Type, TypeVar, Optional
 from pydantic import BaseModel
+from app.config import settings
 from .ai_provider import AIProvider
-import os
+import base64
+import httpx
 import json
 import logging
-import httpx
-import base64
+import os
+import re
 
 logger = logging.getLogger(__name__)
 
@@ -16,7 +18,13 @@ class HuggingFaceProvider(AIProvider):
     """Vision provider using HuggingFace Inference API (free, OpenAI-compatible)."""
 
     def __init__(self, api_key: str = None):
-        self.api_key = api_key or os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_API_KEY", "")
+        self.api_key = (
+            api_key
+            or settings.HF_TOKEN
+            or settings.HUGGINGFACE_API_KEY
+            or os.environ.get("HF_TOKEN")
+            or os.environ.get("HUGGINGFACE_API_KEY", "")
+        )
 
     async def extract_structured(
         self,
@@ -79,13 +87,11 @@ class HuggingFaceProvider(AIProvider):
         raw_text = resp_json["choices"][0]["message"]["content"]
         logger.info(f"HuggingFace raw response: {raw_text[:500]}")
 
-        # Clean markdown fences if present
+        # Clean markdown fences or extract JSON object using regex
         cleaned = raw_text.strip()
-        if cleaned.startswith("```"):
-            cleaned = cleaned.split("\n", 1)[1] if "\n" in cleaned else cleaned[3:]
-        if cleaned.endswith("```"):
-            cleaned = cleaned[:-3]
-        cleaned = cleaned.strip()
+        json_match = re.search(r"(\{.*\})", cleaned, re.DOTALL)
+        if json_match:
+            cleaned = json_match.group(1).strip()
 
         try:
             data = json.loads(cleaned)
@@ -115,5 +121,6 @@ class HuggingFaceProvider(AIProvider):
         async with httpx.AsyncClient(timeout=60.0) as client:
             resp = await client.post(url, headers=headers, json=payload)
 
+        resp.raise_for_status()
         resp_json = resp.json()
         return resp_json["choices"][0]["message"]["content"]

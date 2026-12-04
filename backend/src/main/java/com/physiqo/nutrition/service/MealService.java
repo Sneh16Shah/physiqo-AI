@@ -71,8 +71,10 @@ public class MealService {
         Page<Meal> page;
         if (date != null) {
             page = mealRepository.findByUserIdAndMealDate(userId, date, pageable);
-        } else if (from != null && to != null) {
-            page = mealRepository.findByUserIdAndMealDateBetween(userId, from, to, pageable);
+        } else if (from != null || to != null) {
+            LocalDate startDate = from != null ? from : LocalDate.of(1970, 1, 1);
+            LocalDate endDate = to != null ? to : LocalDate.of(2100, 12, 31);
+            page = mealRepository.findByUserIdAndMealDateBetween(userId, startDate, endDate, pageable);
         } else {
             page = mealRepository.findByUserId(userId, pageable);
         }
@@ -98,7 +100,10 @@ public class MealService {
         Meal meal = mealRepository.findByIdAndUserId(mealId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.NOT_FOUND_MEAL, "Meal not found: " + mealId));
 
-        meal.getItems().removeIf(item -> itemId.equals(item.getId()));
+        boolean removed = meal.getItems().removeIf(item -> itemId.equals(item.getId()));
+        if (!removed) {
+            throw new ResourceNotFoundException(ErrorCode.NOT_FOUND_MEAL, "Meal item not found: " + itemId);
+        }
 
         if (meal.getItems().isEmpty()) {
             mealRepository.delete(meal);

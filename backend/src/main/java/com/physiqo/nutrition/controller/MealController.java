@@ -74,6 +74,9 @@ public class MealController {
             @PathVariable UUID mealId,
             @PathVariable UUID itemId) {
         MealDto meal = mealService.deleteMealItem(mealId, itemId, currentUser.getId());
+        if (meal == null) {
+            return ResponseEntity.noContent().build();
+        }
         return ResponseEntity.ok(meal);
     }
 }

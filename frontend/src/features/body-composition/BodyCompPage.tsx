@@ -4,6 +4,8 @@ import { bodyCompApi } from '../../api/bodycomp.api';
 import { MeasurementGuideModal } from './components/MeasurementGuideModal';
 import { TapeMeasurementModal, TapeMeasurementData } from './components/TapeMeasurementModal';
 import { BodyCompTrendsTab } from './components/BodyCompTrendsTab';
+import { ManualReportModal } from './components/ManualReportModal';
+import { toast } from '../../stores/toastStore';
 
 interface Measurement {
   id?: string;
@@ -27,6 +29,7 @@ interface Report {
 const BodyCompPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'reports' | 'measurements' | 'trends'>('reports');
   const [reports, setReports] = useState<Report[]>([]);
+  const [allReports, setAllReports] = useState<Report[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,19 +46,34 @@ const BodyCompPage: React.FC = () => {
   const fetchTapeMeasurements = async () => {
     setTapeLoading(true);
     try {
-      const res = await bodyCompApi.getBodyMeasurements({ sort: 'measuredAt,desc' });
+      const res = await bodyCompApi.getBodyMeasurements({ sort: 'measuredAt,desc', size: 200 });
       const content = res.data?.content || res.data || [];
       setTapeMeasurements(Array.isArray(content) ? content : []);
     } catch (err) {
       console.error('Failed to fetch tape measurements:', err);
+      toast.error('Could not load tape measurements.');
     } finally {
       setTapeLoading(false);
     }
   };
 
+  const fetchAllReportsForTrends = async () => {
+    try {
+      const res = await bodyCompApi.getReports({ page: 0, size: 200, sort: 'reportDate,desc' });
+      const data = res.data;
+      const list = Array.isArray(data?.content) ? data.content : Array.isArray(data) ? data : [];
+      setAllReports(list);
+    } catch (err) {
+      console.error('Failed to fetch reports for trends:', err);
+    }
+  };
+
   useEffect(() => {
-    if (activeTab === 'measurements') {
+    if (activeTab === 'measurements' || activeTab === 'trends') {
       fetchTapeMeasurements();
+    }
+    if (activeTab === 'trends') {
+      fetchAllReportsForTrends();
     }
   }, [activeTab]);
 
@@ -83,6 +101,7 @@ const BodyCompPage: React.FC = () => {
   
   // Modal states
   const [selectedReport, setSelectedReport] = useState<Report | null>(null);
+  const [isManualModalOpen, setIsManualModalOpen] = useState<boolean>(false);
   const [reportToDelete, setReportToDelete] = useState<Report | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [showBulkDeleteModal, setShowBulkDeleteModal] = useState<boolean>(false);
@@ -153,10 +172,11 @@ const BodyCompPage: React.FC = () => {
 
       await bodyCompApi.updateReport(editingReport.id, payload);
       setEditingReport(null);
+      toast.success('Body composition report updated.', 'Saved');
       await fetchReports();
     } catch (err) {
       console.error('Failed to update report:', err);
-      alert('Failed to update report. Please try again.');
+      toast.error('Failed to update report. Please try again.', 'Update Failed');
     } finally {
       setIsSavingEdit(false);
     }
@@ -259,9 +279,14 @@ const BodyCompPage: React.FC = () => {
 
   const getMetricDisplay = (report: Report, targetKeys: string[]): string => {
     if (!report.measurements || !Array.isArray(report.measurements)) return '--';
-    const match = report.measurements.find(m =>
-      targetKeys.some(k => m.metricName?.toLowerCase().includes(k.toLowerCase()))
+    const exactMatch = report.measurements.find((m) =>
+      targetKeys.some((k) => m.metricName?.toLowerCase() === k.toLowerCase())
     );
+    const match =
+      exactMatch ||
+      report.measurements.find((m) =>
+        targetKeys.some((k) => m.metricName?.toLowerCase().includes(k.toLowerCase()))
+      );
     if (match && match.metricValue != null) {
       return `${match.metricValue} ${match.metricUnit || ''}`;
     }
@@ -270,17 +295,26 @@ const BodyCompPage: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto p-6 space-y-8">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-3xl font-bold text-surface-900 dark:text-surface-100">Body Composition</h1>
           <p className="text-surface-500 dark:text-surface-400 text-sm mt-1">Track DEXA, InBody, and scale scan metrics over time</p>
         </div>
-        <button 
-          onClick={() => navigate('/body-composition/upload')}
-          className="px-4 py-2.5 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-sm font-semibold transition-all shadow-lg shadow-brand-600/20"
-        >
-          + Upload Scan
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setIsManualModalOpen(true)}
+            className="px-4 py-2.5 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-100 border border-surface-300 dark:border-surface-700 rounded-lg text-sm font-semibold transition-all cursor-pointer"
+          >
+            + Manual Add
+          </button>
+          <button 
+            onClick={() => navigate('/body-composition/upload')}
+            className="px-4 py-2.5 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-sm font-semibold transition-all shadow-lg shadow-brand-600/20 cursor-pointer"
+          >
+            + Upload Scan
+          </button>
+        </div>
       </div>
 
       <div className="flex space-x-4 border-b border-surface-200 dark:border-surface-800 pb-2">
@@ -352,13 +386,22 @@ const BodyCompPage: React.FC = () => {
             ) : reports.length === 0 ? (
               <div className="text-center py-12 border border-dashed border-surface-200 dark:border-surface-800 rounded-xl">
                 <p className="text-surface-500 dark:text-surface-400 text-base font-medium">No body composition reports found</p>
-                <p className="text-surface-400 dark:text-surface-500 text-sm mt-1">Upload an image of your scale display or DEXA report to track your metrics.</p>
-                <button
-                  onClick={() => navigate('/body-composition/upload')}
-                  className="mt-4 px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white text-sm font-semibold rounded-lg"
-                >
-                  Upload First Scan
-                </button>
+                <p className="text-surface-400 dark:text-surface-500 text-sm mt-1">Upload an image of your scale display / DEXA report, or log your core metrics manually.</p>
+                <div className="mt-4 flex flex-wrap justify-center gap-3">
+                  <button
+                    onClick={() => navigate('/body-composition/upload')}
+                    className="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white text-sm font-semibold rounded-lg cursor-pointer"
+                  >
+                    Upload First Scan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsManualModalOpen(true)}
+                    className="px-4 py-2 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-100 border border-surface-300 dark:border-surface-700 text-sm font-semibold rounded-lg cursor-pointer"
+                  >
+                    + Enter Manually
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -371,7 +414,7 @@ const BodyCompPage: React.FC = () => {
                           checked={reports.length > 0 && selectedIds.length === reports.length}
                           onChange={toggleSelectAll}
                           title="Select / Deselect All"
-                          className="w-4 h-4 rounded border-surface-700 bg-surface-900 text-brand-600 focus:ring-brand-500 cursor-pointer"
+                          className="w-4 h-4 rounded border-surface-300 dark:border-surface-700 bg-white dark:bg-surface-900 text-brand-600 focus:ring-brand-500 cursor-pointer"
                         />
                       </th>
                       <th className="px-4 py-3">Date</th>
@@ -393,7 +436,7 @@ const BodyCompPage: React.FC = () => {
                             type="checkbox"
                             checked={selectedIds.includes(report.id)}
                             onChange={() => toggleSelectOne(report.id)}
-                            className="w-4 h-4 rounded border-surface-700 bg-surface-900 text-brand-600 focus:ring-brand-500 cursor-pointer"
+                            className="w-4 h-4 rounded border-surface-300 dark:border-surface-700 bg-white dark:bg-surface-900 text-brand-600 focus:ring-brand-500 cursor-pointer"
                           />
                         </td>
                         <td className="px-4 py-3 font-medium text-surface-900 dark:text-surface-100">{report.reportDate}</td>
@@ -679,7 +722,7 @@ const BodyCompPage: React.FC = () => {
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs text-surface-600 dark:text-surface-300">
-                    <thead className="bg-surface-900 text-surface-500 dark:text-surface-400 uppercase tracking-wider text-[10px] border-b border-surface-200 dark:border-surface-800">
+                    <thead className="bg-surface-50 dark:bg-surface-900 text-surface-500 dark:text-surface-400 uppercase tracking-wider text-[10px] border-b border-surface-200 dark:border-surface-800">
                       <tr>
                         <th className="p-3">Date</th>
                         <th className="p-3">Weight</th>
@@ -745,7 +788,7 @@ const BodyCompPage: React.FC = () => {
 
         {activeTab === 'trends' && (
           <BodyCompTrendsTab
-            reports={reports}
+            reports={allReports.length > 0 ? allReports : reports}
             tapeMeasurements={tapeMeasurements}
             tapeUnit={tapeUnit}
           />
@@ -992,6 +1035,7 @@ const BodyCompPage: React.FC = () => {
                   onChange={(e) => setEditType(e.target.value)}
                   className="w-full bg-surface-50 dark:bg-surface-950 border border-surface-700 text-surface-900 dark:text-surface-100 text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500"
                 >
+                  <option value="MANUAL">MANUAL</option>
                   <option value="INBODY">INBODY</option>
                   <option value="DEXA">DEXA</option>
                   <option value="TANITA">TANITA</option>
@@ -1030,12 +1074,12 @@ const BodyCompPage: React.FC = () => {
                       value={item.metricValue}
                       placeholder="Value"
                       onChange={(e) => handleEditItemChange(idx, 'metricValue', e.target.value)}
-                      className="bg-surface-900 border border-surface-700 text-surface-900 dark:text-surface-100 text-xs rounded-lg px-2 py-1.5 w-1/3 focus:outline-none focus:border-brand-500 font-mono"
+                      className="bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-xs rounded-lg px-2 py-1.5 w-1/3 focus:outline-none focus:border-brand-500 font-mono"
                     />
                     <select
                       value={item.metricUnit}
                       onChange={(e) => handleEditItemChange(idx, 'metricUnit', e.target.value)}
-                      className="bg-surface-900 border border-surface-700 text-surface-900 dark:text-surface-100 text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-brand-500"
+                      className="bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-brand-500"
                     >
                       <option value="kg">kg</option>
                       <option value="%">%</option>
@@ -1141,6 +1185,15 @@ const BodyCompPage: React.FC = () => {
           </div>
         </div>
       )}
+      {/* Manual Body Composition Entry Modal */}
+      <ManualReportModal
+        isOpen={isManualModalOpen}
+        onClose={() => setIsManualModalOpen(false)}
+        onSaved={() => {
+          setActiveTab('reports');
+          fetchReports();
+        }}
+      />
     </div>
   );
 };

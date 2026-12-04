@@ -33,6 +33,7 @@ public class ExerciseSet extends AuditableEntity {
     @Column(name = "set_number", nullable = false)
     private Integer setNumber;
 
+    @Builder.Default
     @Column(name = "set_type", nullable = false)
     private String setType = "WORKING"; // WARMUP, WORKING, DROP, FAILURE
 
@@ -46,8 +47,9 @@ public class ExerciseSet extends AuditableEntity {
 
     private BigDecimal rpe;
 
+    @Builder.Default
     @Column(nullable = false)
-    private boolean completed = true;
+    private Boolean completed = true;
 
     private String notes;
 }

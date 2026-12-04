@@ -341,7 +341,7 @@ export const LogMealModal: React.FC<Props> = ({
                         min="0.1"
                         value={quantity}
                         onChange={(e) => setQuantity(Math.max(0.1, parseFloat(e.target.value) || 1))}
-                        className="w-14 text-center py-1 bg-surface-900 border border-surface-700 text-surface-900 dark:text-surface-100 text-xs rounded-lg focus:outline-none"
+                        className="w-14 text-center py-1 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-xs rounded-lg focus:outline-none"
                       />
                       <button
                         type="button"

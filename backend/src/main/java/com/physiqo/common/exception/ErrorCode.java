@@ -19,6 +19,7 @@ public enum ErrorCode {
     AUTH_TOKEN_EXPIRED(401),
     AUTH_TOKEN_INVALID(401),
     AUTH_ACCOUNT_DISABLED(403),
+    LOGIN_LOCKED(429),
     FORBIDDEN(403),
 
     // ── Validation (422) ───────────────────────────────────────────────────
@@ -37,6 +38,8 @@ public enum ErrorCode {
     NOT_FOUND_PRODUCT(404),
     NOT_FOUND_NOTIFICATION(404),
     NOT_FOUND_PRICE_ALERT(404),
+    NOT_FOUND_INSIGHT(404),
+    NOT_FOUND_FILE(404),
 
     // ── Conflict (409) ─────────────────────────────────────────────────────
     AUTH_EMAIL_EXISTS(409),
@@ -57,7 +60,8 @@ public enum ErrorCode {
     // ── Business Rule (409 / 422) ──────────────────────────────────────────
     BUSINESS_RULE_VIOLATION(409),
 
-    // ── Generic (500) ──────────────────────────────────────────────────────
+    // ── Generic (500 / 429) ────────────────────────────────────────────────
+    RATE_LIMIT_EXCEEDED(429),
     INTERNAL_ERROR(500);
 
     private final int httpStatus;

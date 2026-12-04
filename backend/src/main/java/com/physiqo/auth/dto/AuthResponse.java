@@ -13,6 +13,8 @@ import java.util.UUID;
 public class AuthResponse {
     private UUID id;
     private String email;
+    private String role;
+    private Boolean emailVerified;
     private String accessToken;
     private String refreshToken;
     private Long expiresIn;

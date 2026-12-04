@@ -4,6 +4,7 @@ import com.physiqo.bodycomp.dto.*;
 import com.physiqo.bodycomp.entity.BodyCompositionMeasurement;
 import com.physiqo.bodycomp.entity.BodyCompositionReport;
 import com.physiqo.bodycomp.repository.BodyCompositionReportRepository;
+import com.physiqo.common.exception.AiServiceException;
 import com.physiqo.common.exception.ErrorCode;
 import com.physiqo.common.exception.ResourceNotFoundException;
 import com.physiqo.common.exception.ValidationException;
@@ -74,7 +75,20 @@ public class BodyCompositionService {
 
     @Transactional
     public BodyCompReportDto uploadAndExtractReport(UUID userId, MultipartFile file) {
-        byte[] fileBytes = null;
+        return uploadAndExtractReport(userId, file, "INBODY");
+    }
+
+    @Transactional
+    public BodyCompReportDto uploadAndExtractReport(UUID userId, MultipartFile file, String reportType) {
+        if (file == null || file.isEmpty()) {
+            throw new ValidationException("Please upload a non-empty scan image.");
+        }
+        String contentType = file.getContentType();
+        if (contentType == null || !contentType.startsWith("image/")) {
+            throw new ValidationException("Only image scans (JPEG, PNG, WEBP) are supported for OCR extraction.");
+        }
+
+        byte[] fileBytes;
         try {
             fileBytes = file.getBytes();
             if (fileBytes == null || fileBytes.length == 0) {
@@ -83,9 +97,14 @@ public class BodyCompositionService {
                 }
             }
         } catch (Exception e) {
-            log.warn("Failed to read bytes from uploaded multipart file: {}", e.getMessage());
+            throw new ValidationException("Failed to read uploaded image file: " + e.getMessage());
         }
 
+        if (fileBytes == null || fileBytes.length == 0) {
+            throw new ValidationException("Uploaded scan image has no content.");
+        }
+
+        FileResponseDto uploadedFile = storageService.uploadFile(userId, file, "BODY_COMP");
         UUID requestId = UUID.randomUUID();
 
         // Fetch user height from profile for BMI derivation
@@ -99,71 +118,70 @@ public class BodyCompositionService {
         } catch (Exception e) {
             log.warn("Failed to fetch user height from profile: {}", e.getMessage());
         }
-        
-        Map<String, Object> aiResponse = null;
-        double confidence = 0.85;
-        try {
-            String base64Image = (fileBytes != null && fileBytes.length > 0) ? java.util.Base64.getEncoder().encodeToString(fileBytes) : null;
-            String mimeType = file.getContentType() != null ? file.getContentType() : "image/jpeg";
-            aiResponse = aiServiceClient.extractBodyComposition(requestId, base64Image, mimeType, null, heightCm);
-            log.info("AI service OCR extraction response for request {}: {}", requestId, aiResponse);
-            if (aiResponse != null) {
-                confidence = aiResponseValidator.extractConfidence(aiResponse);
-            }
-        } catch (Exception e) {
-            log.error("AI service OCR extraction call failed", e);
+
+        String base64Image = java.util.Base64.getEncoder().encodeToString(fileBytes);
+        Map<String, Object> aiResponse = aiServiceClient.extractBodyComposition(requestId, base64Image, contentType, null, heightCm);
+        log.info("AI service OCR extraction response for request {}: {}", requestId, aiResponse);
+
+        double confidence = aiResponseValidator.extractConfidence(aiResponse);
+        if (confidence == 0.0) {
+            confidence = 0.85;
         }
+
+        String normalizedReportType = (reportType != null && !reportType.isBlank())
+                ? reportType.trim().toUpperCase()
+                : "INBODY";
 
         BodyCompositionReport report = BodyCompositionReport.builder()
                 .userId(userId)
                 .reportDate(LocalDate.now())
-                .reportType("INBODY")
+                .reportType(normalizedReportType)
                 .source("OCR")
-                .fileId(null)
+                .fileId(uploadedFile != null ? uploadedFile.getId() : null)
                 .aiConfidence(BigDecimal.valueOf(confidence))
                 .userReviewed(false)
                 .build();
 
         if (aiResponse == null) {
-            log.error("AI service OCR extraction call returned null or failed for request {}", requestId);
-        } else {
-            try {
-                report.setAiRawResponse(objectMapper.writeValueAsString(aiResponse));
-            } catch (Exception e) {
-                log.error("Failed to serialize AI response", e);
-            }
+            throw new AiServiceException(ErrorCode.AI_EXTRACTION_FAILED, "AI service returned an empty extraction response.");
+        }
 
-            if (aiResponse.containsKey("measurements") && aiResponse.get("measurements") instanceof Map<?, ?> measurementsMap) {
-                for (Map.Entry<?, ?> entry : measurementsMap.entrySet()) {
-                    Double numVal = null;
-                    String unitVal = "kg";
+        try {
+            report.setAiRawResponse(objectMapper.writeValueAsString(aiResponse));
+        } catch (Exception e) {
+            log.error("Failed to serialize AI response", e);
+        }
 
-                    if (entry.getValue() instanceof Number value) {
-                        numVal = value.doubleValue();
-                    } else if (entry.getValue() instanceof Map<?, ?> objMap) {
-                        if (objMap.containsKey("value") && objMap.get("value") instanceof Number vNum) {
-                            numVal = vNum.doubleValue();
-                        }
-                        if (objMap.containsKey("unit") && objMap.get("unit") != null) {
-                            unitVal = objMap.get("unit").toString();
-                        }
+        if (aiResponse.containsKey("measurements") && aiResponse.get("measurements") instanceof Map<?, ?> measurementsMap) {
+            for (Map.Entry<?, ?> entry : measurementsMap.entrySet()) {
+                Double numVal = null;
+                String unitVal = null;
+
+                if (entry.getValue() instanceof Number value) {
+                    numVal = value.doubleValue();
+                } else if (entry.getValue() instanceof Map<?, ?> objMap) {
+                    if (objMap.containsKey("value") && objMap.get("value") instanceof Number vNum) {
+                        numVal = vNum.doubleValue();
                     }
-
-                    if (numVal != null) {
-                        String metricKey = entry.getKey().toString();
-                        if (metricKey.contains("pct") || metricKey.contains("percent")) {
-                            unitVal = "%";
-                        }
-                        BodyCompositionMeasurement m = BodyCompositionMeasurement.builder()
-                                .report(report)
-                                .metricName(metricKey)
-                                .metricValue(BigDecimal.valueOf(numVal))
-                                .metricUnit(unitVal)
-                                .confidence(BigDecimal.valueOf(confidence))
-                                .userCorrected(false)
-                                .build();
-                        report.getMeasurements().add(m);
+                    if (objMap.containsKey("unit") && objMap.get("unit") != null) {
+                        unitVal = objMap.get("unit").toString();
                     }
+                }
+
+                if (numVal != null) {
+                    String metricKey = entry.getKey().toString();
+                    if (unitVal == null || unitVal.isBlank()) {
+                        unitVal = resolveMetricUnit(metricKey);
+                    }
+                    BodyCompositionMeasurement m = BodyCompositionMeasurement.builder()
+                            .report(report)
+                            .metricName(metricKey)
+                            .metricValue(BigDecimal.valueOf(numVal))
+                            .metricUnit(unitVal)
+                            .confidence(BigDecimal.valueOf(confidence))
+                            .userCorrected(false)
+                            .build();
+                    report.getMeasurements().add(m);
                 }
             }
         }
@@ -301,6 +319,18 @@ public class BodyCompositionService {
                         .changePercent(changePercent)
                         .build())
                 .build();
+    }
+
+    private String resolveMetricUnit(String metricKey) {
+        String key = metricKey.toLowerCase();
+        if (key.contains("pct") || key.contains("percent")) return "%";
+        if (key.equals("bmi")) return "kg/m²";
+        if (key.contains("bmr")) return "kcal";
+        if (key.contains("visceral")) return "level";
+        if (key.contains("score")) return "score";
+        if (key.contains("ratio")) return "ratio";
+        if (key.contains("height")) return "cm";
+        return "kg";
     }
 
     private BodyCompReportDto toDto(BodyCompositionReport report) {

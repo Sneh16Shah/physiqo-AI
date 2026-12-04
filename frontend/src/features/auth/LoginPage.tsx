@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuthStore } from '../../stores/authStore';
 import { authApi } from '../../api/auth.api';
+import { profileApi } from '../../api/profile.api';
 import { useNavigate, Link } from 'react-router-dom';
 import { toast } from '../../stores/toastStore';
 
@@ -19,6 +20,14 @@ const LoginPage: React.FC = () => {
   const setAuth = useAuthStore((state) => state.setAuth);
   const [apiError, setApiError] = useState<string | null>(null);
 
+  // Forgot / Reset Password Modal State
+  const [isResetModalOpen, setIsResetModalOpen] = useState(false);
+  const [resetStep, setResetStep] = useState<'request' | 'confirm'>('request');
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetToken, setResetToken] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetSubmitting, setResetSubmitting] = useState(false);
+
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
   });
@@ -30,23 +39,38 @@ const LoginPage: React.FC = () => {
       const resData = response.data;
 
       const token = resData.accessToken || resData.token;
-      const refreshToken = resData.refreshToken;
       const user = {
         id: resData.id || resData.userId || resData.user?.id || 'user-id',
         email: resData.email || resData.user?.email || data.email,
         name: resData.name || resData.user?.name || data.email.split('@')[0],
+        emailVerified: Boolean(resData.emailVerified),
       };
 
       if (!token) {
         throw new Error('No access token returned from server');
       }
 
-      setAuth(token, user, refreshToken);
+      setAuth(token, user);
+      try {
+        const profileRes = await profileApi.getProfile();
+        const prof = profileRes?.data;
+        if (prof) {
+          setAuth(token, {
+            ...user,
+            id: prof.userId || user.id,
+            name: prof.displayName || user.name,
+            avatarUrl: prof.avatarUrl || undefined,
+            preferences: {
+              unitSystem: prof.unitPreference === 'IMPERIAL' ? 'imperial' : 'metric',
+            },
+          });
+        }
+      } catch {
+        // Non-blocking: user already authenticated with base claims
+      }
       toast.success('Welcome back!', 'Logged in successfully');
       navigate('/');
     } catch (error: any) {
-      console.error('Login failed', error);
-
       let errMsg = 'Invalid email or password. Please check your credentials.';
       const resData = error.response?.data;
 
@@ -58,6 +82,42 @@ const LoginPage: React.FC = () => {
 
       setApiError(errMsg);
       toast.error(errMsg, 'Login Failed');
+    }
+  };
+
+  const handleRequestReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetEmail.trim()) return;
+    setResetSubmitting(true);
+    try {
+      await authApi.forgotPassword(resetEmail.trim());
+      toast.success('If an account exists, a reset token has been issued.', 'Reset Requested');
+      setResetStep('confirm');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Could not process reset request.', 'Error');
+    } finally {
+      setResetSubmitting(false);
+    }
+  };
+
+  const handleConfirmReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (resetNewPassword.length < 8) {
+      toast.error('Password must be at least 8 characters.', 'Validation Error');
+      return;
+    }
+    setResetSubmitting(true);
+    try {
+      await authApi.resetPassword(resetToken.trim(), resetNewPassword);
+      toast.success('Your password has been reset. You can sign in now.', 'Password Reset');
+      setIsResetModalOpen(false);
+      setResetStep('request');
+      setResetToken('');
+      setResetNewPassword('');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Invalid or expired reset token.', 'Reset Failed');
+    } finally {
+      setResetSubmitting(false);
     }
   };
 
@@ -105,7 +165,19 @@ const LoginPage: React.FC = () => {
             {errors.email && <p className="mt-1 text-xs text-red-500">{errors.email.message}</p>}
           </div>
           <div>
-            <label className="mb-1 block text-sm font-medium text-surface-700 dark:text-surface-300">Password</label>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="block text-sm font-medium text-surface-700 dark:text-surface-300">Password</label>
+              <button
+                type="button"
+                onClick={() => {
+                  setResetStep('request');
+                  setIsResetModalOpen(true);
+                }}
+                className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-400 cursor-pointer"
+              >
+                Forgot password?
+              </button>
+            </div>
             <input
               type="password"
               {...register('password')}
@@ -125,6 +197,95 @@ const LoginPage: React.FC = () => {
           </Link>
         </p>
       </div>
+
+      {isResetModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+          onClick={() => setIsResetModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-surface-200 bg-white p-6 shadow-2xl dark:border-surface-800 dark:bg-surface-900 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-surface-900 dark:text-surface-100">Reset Password</h2>
+              <button
+                type="button"
+                onClick={() => setIsResetModalOpen(false)}
+                className="text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {resetStep === 'request' ? (
+              <form onSubmit={handleRequestReset} className="space-y-4">
+                <p className="text-xs text-surface-600 dark:text-surface-400">
+                  Enter your account email to request a 30-minute single-use password reset token.
+                </p>
+                <input
+                  type="email"
+                  required
+                  value={resetEmail}
+                  onChange={(e) => setResetEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="input-field"
+                />
+                <div className="flex justify-between items-center pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setResetStep('confirm')}
+                    className="text-xs text-brand-700 dark:text-brand-400 hover:underline cursor-pointer"
+                  >
+                    Already have a token?
+                  </button>
+                  <button type="submit" disabled={resetSubmitting} className="btn-primary cursor-pointer">
+                    {resetSubmitting ? 'Sending...' : 'Request Reset Token'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleConfirmReset} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-medium text-surface-700 dark:text-surface-300 mb-1">Reset Token</label>
+                  <input
+                    type="text"
+                    required
+                    value={resetToken}
+                    onChange={(e) => setResetToken(e.target.value)}
+                    placeholder="Paste single-use reset token"
+                    className="input-field font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-surface-700 dark:text-surface-300 mb-1">New Password</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={resetNewPassword}
+                    onChange={(e) => setResetNewPassword(e.target.value)}
+                    placeholder="Minimum 8 characters"
+                    className="input-field"
+                  />
+                </div>
+                <div className="flex justify-between items-center pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setResetStep('request')}
+                    className="text-xs text-surface-600 dark:text-surface-400 hover:underline cursor-pointer"
+                  >
+                    Back
+                  </button>
+                  <button type="submit" disabled={resetSubmitting} className="btn-primary cursor-pointer">
+                    {resetSubmitting ? 'Resetting...' : 'Reset Password'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

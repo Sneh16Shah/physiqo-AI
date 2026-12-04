@@ -18,10 +18,10 @@ public class UserProfileService {
 
     private final UserProfileRepository profileRepository;
 
-    @Transactional(readOnly = true)
+    @Transactional
     public UserProfileDto getProfile(UUID userId) {
         UserProfile profile = profileRepository.findByUserId(userId)
-                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.NOT_FOUND_PROFILE, "Profile not found for user: " + userId));
+                .orElseGet(() -> profileRepository.save(UserProfile.builder().userId(userId).build()));
 
         return toDto(profile);
     }
@@ -45,15 +45,19 @@ public class UserProfileService {
     }
 
     @Transactional
-    public void updateAvatar(UUID userId, UUID avatarFileId) {
+    public UserProfileDto updateAvatar(UUID userId, UUID avatarFileId) {
         UserProfile profile = profileRepository.findByUserId(userId)
                 .orElseGet(() -> UserProfile.builder().userId(userId).build());
 
         profile.setAvatarFileId(avatarFileId);
-        profileRepository.save(profile);
+        UserProfile saved = profileRepository.save(profile);
+        return toDto(saved);
     }
 
     private UserProfileDto toDto(UserProfile profile) {
+        String avatarUrl = profile.getAvatarFileId() != null
+                ? "/api/v1/files/" + profile.getAvatarFileId() + "/content"
+                : null;
         return UserProfileDto.builder()
                 .id(profile.getId())
                 .userId(profile.getUserId())
@@ -65,6 +69,7 @@ public class UserProfileService {
                 .fitnessGoal(profile.getFitnessGoal())
                 .unitPreference(profile.getUnitPreference())
                 .avatarFileId(profile.getAvatarFileId())
+                .avatarUrl(avatarUrl)
                 .timezone(profile.getTimezone())
                 .createdAt(profile.getCreatedAt())
                 .updatedAt(profile.getUpdatedAt())

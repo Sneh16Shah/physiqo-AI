@@ -4,6 +4,7 @@ export interface User {
   id: string;
   email: string;
   name: string;
+  emailVerified?: boolean;
   preferences?: {
     unitSystem: 'metric' | 'imperial';
   };
@@ -12,15 +13,20 @@ export interface User {
 
 interface AuthState {
   token: string | null;
-  refreshToken: string | null;
   user: User | null;
   isAuthenticated: boolean;
-  setAuth: (token: string, user: User, refreshToken?: string) => void;
+  isInitializing: boolean;
+  setAuth: (token: string, user: User) => void;
+  setUser: (user: User) => void;
+  finishInit: () => void;
   logout: () => void;
 }
 
 const getStoredUser = (): User | null => {
   try {
+    // Scrub any legacy tokens from localStorage for XSS defense
+    localStorage.removeItem('token');
+    localStorage.removeItem('refreshToken');
     const item = localStorage.getItem('user');
     return item ? JSON.parse(item) : null;
   } catch {
@@ -29,31 +35,33 @@ const getStoredUser = (): User | null => {
   }
 };
 
-const getValidToken = (): string | null => {
-  const token = localStorage.getItem('token');
-  if (!token || token === 'undefined' || token === 'null') {
-    return null;
-  }
-  return token;
-};
+const initialUser = getStoredUser();
 
 export const useAuthStore = create<AuthState>((set) => ({
-  token: getValidToken(),
-  refreshToken: localStorage.getItem('refreshToken'),
-  user: getStoredUser(),
-  isAuthenticated: !!getValidToken(),
-  setAuth: (token, user, refreshToken) => {
-    localStorage.setItem('token', token);
+  token: null,
+  user: initialUser,
+  isAuthenticated: false,
+  isInitializing: Boolean(initialUser),
+  setAuth: (token, user) => {
+    localStorage.removeItem('token');
+    localStorage.removeItem('refreshToken');
     localStorage.setItem('user', JSON.stringify(user));
-    if (refreshToken) {
-      localStorage.setItem('refreshToken', refreshToken);
-    }
-    set({ token, refreshToken: refreshToken || null, user, isAuthenticated: true });
+    set({
+      token,
+      user,
+      isAuthenticated: true,
+      isInitializing: false,
+    });
   },
+  setUser: (user) => {
+    localStorage.setItem('user', JSON.stringify(user));
+    set({ user });
+  },
+  finishInit: () => set({ isInitializing: false }),
   logout: () => {
     localStorage.removeItem('token');
     localStorage.removeItem('refreshToken');
     localStorage.removeItem('user');
-    set({ token: null, refreshToken: null, user: null, isAuthenticated: false });
+    set({ token: null, user: null, isAuthenticated: false, isInitializing: false });
   },
 }));

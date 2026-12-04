@@ -1,5 +1,6 @@
 package com.physiqo.nutrition.service;
 
+import com.physiqo.common.exception.AuthenticationException;
 import com.physiqo.common.exception.ErrorCode;
 import com.physiqo.common.exception.ResourceNotFoundException;
 import com.physiqo.nutrition.entity.DietaryType;
@@ -26,9 +27,13 @@ public class FoodService {
     }
 
     @Transactional(readOnly = true)
-    public Food getFoodById(UUID id) {
-        return foodRepository.findById(id)
+    public Food getFoodById(UUID id, UUID userId) {
+        Food food = foodRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.NOT_FOUND_FOOD, "Food item not found: " + id));
+        if (food.isCustom() && !userId.equals(food.getCreatedBy())) {
+            throw new AuthenticationException(ErrorCode.FORBIDDEN, "Access denied for custom food item");
+        }
+        return food;
     }
 
     @Transactional
@@ -36,6 +41,9 @@ public class FoodService {
         food.setCustom(true);
         food.setCreatedBy(userId);
         food.setVerified(false);
+        if (food.getDietaryType() == null) {
+            food.setDietaryType(DietaryType.VEG);
+        }
         return foodRepository.save(food);
     }
 }

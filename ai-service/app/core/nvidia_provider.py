@@ -8,6 +8,8 @@ import httpx
 import base64
 import re
 
+from app.config import settings
+
 logger = logging.getLogger(__name__)
 
 T = TypeVar('T', bound=BaseModel)
@@ -142,7 +144,7 @@ class NvidiaProvider(AIProvider):
     """Vision provider using NVIDIA NIM serverless API (OpenAI-compatible)."""
 
     def __init__(self, api_key: str = None):
-        self.api_key = api_key or os.environ.get("NVIDIA_API_KEY", "")
+        self.api_key = api_key or settings.NVIDIA_API_KEY or os.environ.get("NVIDIA_API_KEY", "")
 
     async def extract_structured(
         self,
@@ -153,7 +155,10 @@ class NvidiaProvider(AIProvider):
         image_mime_type: Optional[str] = None,
         system_prompt: Optional[str] = None
     ) -> T:
-        sample_json = '''{
+        is_body_comp = response_model.__name__ == "BodyCompositionExtractionResponse"
+
+        if is_body_comp:
+            sample_json = '''{
   "measurement": {
     "height_cm": 171.0,
     "weight_kg": 72.2,
@@ -177,26 +182,36 @@ class NvidiaProvider(AIProvider):
   },
   "confidence": 0.95
 }'''
-
-        full_prompt = (
-            f"{prompt}\n\n"
-            f"Respond ONLY with valid JSON strictly adhering to this key structure:\n"
-            f"{sample_json}\n\n"
-            f"Use numeric float values for extracted parameters and null for any parameter not visible in the image. Do not invent values."
-        )
+            full_prompt = (
+                f"{prompt}\n\n"
+                f"Respond ONLY with valid JSON strictly adhering to this key structure:\n"
+                f"{sample_json}\n\n"
+                f"Use numeric float values for extracted parameters and null for any parameter not visible in the image. Do not invent values."
+            )
+        else:
+            schema_json = json.dumps(response_model.model_json_schema(), indent=2)
+            full_prompt = (
+                f"{prompt}\n\n"
+                f"Respond ONLY with a valid JSON object matching this JSON schema:\n"
+                f"{schema_json}\n\n"
+                f"Do not include markdown code fences, explanations, or extra keys."
+            )
 
         messages = []
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
 
-        user_content = []
         if image_bytes and image_mime_type:
             b64 = base64.b64encode(image_bytes).decode("utf-8")
-            user_content.append({
-                "type": "image_url",
-                "image_url": {"url": f"data:{image_mime_type};base64,{b64}"}
-            })
-        user_content.append({"type": "text", "text": full_prompt})
+            user_content: Any = [
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:{image_mime_type};base64,{b64}"}
+                },
+                {"type": "text", "text": full_prompt}
+            ]
+        else:
+            user_content = full_prompt
         messages.append({"role": "user", "content": user_content})
 
         url = f"{NIM_BASE_URL}/chat/completions"
@@ -205,10 +220,19 @@ class NvidiaProvider(AIProvider):
             "Content-Type": "application/json"
         }
 
-        candidate_models = [model_name]
-        for fallback in ["meta/llama-3.2-90b-vision-instruct", "meta/llama-3.2-11b-vision-instruct"]:
-            if fallback not in candidate_models:
-                candidate_models.append(fallback)
+        raw_candidates = [
+            model_name,
+            settings.NVIDIA_MODEL,
+            "meta/llama-3.2-90b-vision-instruct",
+            "meta/llama-3.2-11b-vision-instruct",
+        ]
+        if not image_bytes:
+            raw_candidates.append("meta/llama-3.1-70b-instruct")
+
+        candidate_models = []
+        for m in raw_candidates:
+            if m and m not in candidate_models:
+                candidate_models.append(m)
 
         last_error = None
         resp_json = None
@@ -258,18 +282,22 @@ class NvidiaProvider(AIProvider):
 
         try:
             data = json.loads(cleaned)
-            normalized_data = normalize_ocr_response(data)
-            logger.info(f"Normalized data for validation: {normalized_data}")
-            return response_model.model_validate(normalized_data)
+            if is_body_comp:
+                normalized_data = normalize_ocr_response(data)
+                logger.info(f"Normalized data for validation: {normalized_data}")
+                return response_model.model_validate(normalized_data)
+            return response_model.model_validate(data)
         except Exception as e:
             logger.warning(f"Could not parse valid JSON from NVIDIA NIM response: {e}. Raw text: {repr(raw_text)}")
-            # Try fallback parsing if text returned as markdown bullet points
-            markdown_dict = _parse_markdown_text_to_dict(raw_text)
-            if markdown_dict:
-                logger.info(f"Successfully extracted {len(markdown_dict)} fields from markdown text fallback: {markdown_dict}")
-                normalized_data = normalize_ocr_response({"measurement": markdown_dict, "confidence": 0.85})
-                return response_model.model_validate(normalized_data)
-            return response_model.model_validate({"measurement": {}, "confidence": 0.0})
+            if is_body_comp:
+                # Try fallback parsing if text returned as markdown bullet points
+                markdown_dict = _parse_markdown_text_to_dict(raw_text)
+                if markdown_dict:
+                    logger.info(f"Successfully extracted {len(markdown_dict)} fields from markdown text fallback: {markdown_dict}")
+                    normalized_data = normalize_ocr_response({"measurement": markdown_dict, "confidence": 0.85})
+                    return response_model.model_validate(normalized_data)
+                return response_model.model_validate({"measurement": {}, "confidence": 0.0})
+            raise ValueError(f"Failed to parse NVIDIA NIM structured response: {e}")
 
     async def analyze(
         self,
@@ -294,6 +322,6 @@ class NvidiaProvider(AIProvider):
                 headers=headers,
                 json={"model": model_name, "messages": messages, "max_tokens": 1024, "temperature": 0.2}
             )
-            resp.raise_for_request()
+            resp.raise_for_status()
             r = resp.json()
             return r["choices"][0]["message"]["content"]

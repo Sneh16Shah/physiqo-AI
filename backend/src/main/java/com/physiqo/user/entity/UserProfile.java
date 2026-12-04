@@ -41,12 +41,14 @@ public class UserProfile extends AuditableEntity {
     @Column(name = "fitness_goal")
     private String fitnessGoal;
 
+    @Builder.Default
     @Column(name = "unit_preference", nullable = false)
     private String unitPreference = "METRIC";
 
     @Column(name = "avatar_file_id")
     private UUID avatarFileId;
 
+    @Builder.Default
     @Column(nullable = false)
     private String timezone = "UTC";
 }

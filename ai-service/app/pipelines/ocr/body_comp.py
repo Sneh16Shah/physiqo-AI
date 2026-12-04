@@ -1,78 +1,66 @@
+import asyncio
 import logging
-import os
 from typing import Optional
 
 from app.core.ai_provider import AIProvider
-from app.core.openai_provider import OpenAIProvider
-from app.core.gemini_provider import GeminiProvider
-from app.core.huggingface_provider import HuggingFaceProvider
-from app.core.nvidia_provider import NvidiaProvider
-from app.schemas.ocr import BodyCompositionExtractionResponse, BodyCompositionMeasurementExtracted
-from app.schemas.common import StructuredResponse
 from app.core.confidence import calculate_confidence_category
-from app.config import settings
+from app.core.provider_factory import get_provider
+from app.schemas.common import StructuredResponse
+from app.schemas.ocr import BodyCompositionExtractionResponse, BodyCompositionMeasurementExtracted
 from .preprocessor import ImagePreprocessor
 
 logger = logging.getLogger(__name__)
 
-SKIP_VALUES = {"", "sk-replace-me", "hf-replace-me", "nvapi-replace-me"}
+
+def _has_core_metrics(m: BodyCompositionMeasurementExtracted) -> bool:
+    has_fat = m.body_fat_percentage is not None or m.body_fat_kg is not None
+    return m.weight_kg is not None and m.skeletal_muscle_mass_kg is not None and has_fat
 
 
 class BodyCompOCRPipeline:
     def __init__(self, provider: Optional[AIProvider] = None, model_name: Optional[str] = None):
         self.model_name = model_name
-        if provider:
-            self.provider = provider
-        else:
-            self.provider = None
-            # Auto-detect provider from environment variables (priority order)
-            providers = [
-                ("NVIDIA_API_KEY", "nvidia", lambda k: NvidiaProvider(api_key=k), settings.NVIDIA_MODEL),
-                ("GEMINI_API_KEY", "gemini", lambda k: GeminiProvider(api_key=k), settings.GEMINI_MODEL),
-                ("OPENAI_API_KEY", "openai", lambda k: OpenAIProvider(api_key=k), settings.OPENAI_MODEL),
-                ("HF_TOKEN", "huggingface", lambda k: HuggingFaceProvider(api_key=k), settings.HF_MODEL),
-                ("HUGGINGFACE_API_KEY", "huggingface", lambda k: HuggingFaceProvider(api_key=k), settings.HF_MODEL),
-            ]
+        self.provider = provider
+        if self.provider is None:
+            try:
+                resolved_provider, resolved_model, provider_name = get_provider()
+                self.provider = resolved_provider
+                if not self.model_name:
+                    self.model_name = resolved_model
+                logger.info(f"Using '{provider_name}' provider for BodyComp OCR (model: {self.model_name})")
+            except RuntimeError as exc:
+                logger.error(str(exc))
 
-            for env_var, name, factory, default_model in providers:
-                key = os.environ.get(env_var, "") or getattr(settings, env_var, "")
-                if key and key.strip() not in SKIP_VALUES:
-                    logger.info(f"✅ Using {name} provider for BodyComp OCR (env: {env_var}, model: {default_model})")
-                    self.provider = factory(key.strip())
-                    if not self.model_name:
-                        self.model_name = default_model
-                    break
-
-            if not self.provider:
-                logger.error(
-                    "❌ NO AI provider configured! Set one of: NVIDIA_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY, HF_TOKEN. "
-                    "Image extraction will NOT work."
-                )
-
-    async def extract(self, image_bytes: bytes, mime_type: str = "image/jpeg") -> StructuredResponse[BodyCompositionExtractionResponse]:
-        processed_bytes = ImagePreprocessor.process(image_bytes) if image_bytes else b""
-
+    async def extract(
+        self, image_bytes: bytes, mime_type: str = "image/jpeg"
+    ) -> StructuredResponse[BodyCompositionExtractionResponse]:
         if not self.provider:
-            logger.error("No AI provider available. Cannot extract body composition data.")
-            extracted = BodyCompositionMeasurementExtracted()
-            response = BodyCompositionExtractionResponse(measurement=extracted, confidence=0.0)
+            empty = BodyCompositionExtractionResponse(
+                measurement=BodyCompositionMeasurementExtracted(), confidence=0.0
+            )
             return StructuredResponse(
-                data=response,
+                data=empty,
                 confidence_score=0.0,
-                confidence_category="none",
-                error_message="No AI provider configured. Set NVIDIA_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY, or HF_TOKEN."
+                confidence_category="rejected",
+                error_message="No AI provider configured. Set NVIDIA_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY, or HF_TOKEN.",
             )
 
-        if not processed_bytes:
-            logger.error("No image bytes provided for OCR extraction")
-            extracted = BodyCompositionMeasurementExtracted()
-            response = BodyCompositionExtractionResponse(measurement=extracted, confidence=0.0)
-            return StructuredResponse(
-                data=response,
-                confidence_score=0.0,
-                confidence_category="none",
-                error_message="No image provided for extraction"
+        try:
+            processed_bytes = ImagePreprocessor.process(image_bytes)
+        except ValueError as exc:
+            logger.error(f"Invalid image for OCR extraction: {exc}")
+            empty = BodyCompositionExtractionResponse(
+                measurement=BodyCompositionMeasurementExtracted(), confidence=0.0
             )
+            return StructuredResponse(
+                data=empty,
+                confidence_score=0.0,
+                confidence_category="rejected",
+                error_message=str(exc),
+            )
+
+        # ImagePreprocessor always re-encodes to JPEG
+        processed_mime = "image/jpeg"
 
         prompt = (
             "Extract body composition measurements from this scale / monitor display image.\n\n"
@@ -97,43 +85,63 @@ class BodyCompOCRPipeline:
             "Never hallucinate or invent missing fields. Leave any unlabeled parameter as null."
         )
 
-        candidates = [
-            ("original", processed_bytes),
-            ("rotated_90_cw", ImagePreprocessor.rotate(processed_bytes, 90)),
-            ("rotated_270_cw", ImagePreprocessor.rotate(processed_bytes, 270)),
-            ("rotated_180_cw", ImagePreprocessor.rotate(processed_bytes, 180)),
-        ]
-
-        import asyncio
-
         async def _extract_candidate(label: str, img_candidate: bytes):
             try:
                 res = await self.provider.extract_structured(
-                    model_name=self.model_name,
+                    model_name=self.model_name or "",
                     prompt=prompt,
                     response_model=BodyCompositionExtractionResponse,
                     image_bytes=img_candidate,
-                    image_mime_type=mime_type,
-                    system_prompt=system_prompt
+                    image_mime_type=processed_mime,
+                    system_prompt=system_prompt,
                 )
                 return label, res
-            except Exception as e:
-                logger.warning(f"Orientation attempt '{label}' error: {e}")
+            except Exception as exc:
+                logger.warning(f"Orientation attempt '{label}' error: {exc}")
                 return label, None
 
-        tasks = [_extract_candidate(label, img) for label, img in candidates]
-        orientation_results = await asyncio.gather(*tasks)
+        # Run original orientation first so correctly oriented scans don't pay 4x LLM calls
+        orig_label, orig_result = await _extract_candidate("original", processed_bytes)
+        candidates_results = [(orig_label, orig_result)]
+
+        orig_count = (
+            len(orig_result.measurement.model_dump(exclude_none=True))
+            if orig_result and orig_result.measurement
+            else 0
+        )
+
+        needs_rotation = True
+        if orig_result and orig_result.measurement:
+            if _has_core_metrics(orig_result.measurement) or (
+                orig_count >= 5 and orig_result.confidence >= 0.70
+            ):
+                needs_rotation = False
+
+        if needs_rotation:
+            logger.info(
+                f"Original orientation yielded {orig_count} metrics; trying rotated candidates"
+            )
+            rotated = [
+                ("rotated_90_cw", ImagePreprocessor.rotate(processed_bytes, 90)),
+                ("rotated_270_cw", ImagePreprocessor.rotate(processed_bytes, 270)),
+                ("rotated_180_cw", ImagePreprocessor.rotate(processed_bytes, 180)),
+            ]
+            rot_results = await asyncio.gather(
+                *(_extract_candidate(label, img) for label, img in rotated)
+            )
+            candidates_results.extend(rot_results)
 
         best_result = None
         best_metric_count = -1
         best_label = ""
 
-        for label, result in orientation_results:
+        for label, result in candidates_results:
             if result and result.measurement:
                 dumped = result.measurement.model_dump(exclude_none=True)
                 metric_count = len(dumped)
-                logger.info(f"Orientation attempt '{label}' extracted {metric_count} metrics: {dumped}")
-
+                logger.info(
+                    f"Orientation attempt '{label}' extracted {metric_count} metrics: {dumped}"
+                )
                 if metric_count > best_metric_count:
                     best_metric_count = metric_count
                     best_result = result
@@ -141,18 +149,21 @@ class BodyCompOCRPipeline:
 
         if best_result and best_metric_count > 0:
             category = calculate_confidence_category(best_result.confidence)
-            logger.info(f"✅ AI extraction selected best candidate ({best_label}): {best_metric_count} metrics extracted")
+            logger.info(
+                f"AI extraction selected best candidate ({best_label}): {best_metric_count} metrics extracted"
+            )
             return StructuredResponse(
                 data=best_result,
                 confidence_score=best_result.confidence,
-                confidence_category=category
+                confidence_category=category,
             )
 
-        extracted = BodyCompositionMeasurementExtracted()
-        response = BodyCompositionExtractionResponse(measurement=extracted, confidence=0.0)
+        empty = BodyCompositionExtractionResponse(
+            measurement=BodyCompositionMeasurementExtracted(), confidence=0.0
+        )
         return StructuredResponse(
-            data=response,
+            data=empty,
             confidence_score=0.0,
-            confidence_category="none",
-            error_message="AI extraction failed across all rotation angles"
+            confidence_category="rejected",
+            error_message="AI extraction failed to extract body composition metrics from image",
         )

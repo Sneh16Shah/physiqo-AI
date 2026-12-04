@@ -22,41 +22,48 @@ interface BodyCompReport {
 
 interface DailySummary {
   totalCalories?: number;
-  totalProteinGrams?: number;
-  totalCarbsGrams?: number;
-  totalFatGrams?: number;
+  totalProtein?: number;
+  totalCarbs?: number;
+  totalFat?: number;
 }
 
 interface NutritionGoal {
-  dailyCalorieTarget?: number;
-  proteinTargetGrams?: number;
-  carbsTargetGrams?: number;
-  fatTargetGrams?: number;
+  caloriesKcal?: number;
+  proteinG?: number;
+  carbsG?: number;
+  fatG?: number;
 }
 
 interface MealItem {
   id?: string;
   foodName?: string;
-  servingSize?: number;
-  servingUnit?: string;
-  calories?: number;
+  servingSizeG?: number;
+  servingLabel?: string;
+  caloriesKcal?: number;
 }
 
 interface Meal {
   id: string;
   mealType: string;
-  consumedAt?: string;
-  totalCalories?: number;
+  mealDate?: string;
+  mealTime?: string;
+  totals?: {
+    calories?: number;
+    protein?: number;
+    carbs?: number;
+    fat?: number;
+  };
   items?: MealItem[];
 }
 
 interface WorkoutSession {
   id: string;
-  startTime?: string;
-  endTime?: string;
+  sessionName?: string;
+  startedAt?: string;
+  completedAt?: string;
   durationMinutes?: number;
   notes?: string;
-  exerciseSets?: any[];
+  sets?: any[];
 }
 
 const IconWeight = () => (
@@ -140,7 +147,7 @@ const DashboardPage: React.FC = () => {
       }
 
       try {
-        const workoutsRes = await workoutApi.getWorkoutSessions();
+        const workoutsRes = await workoutApi.getWorkoutSessions({ sort: 'startedAt,desc' });
         const workoutsData = workoutsRes?.data;
         const workoutsList: WorkoutSession[] = Array.isArray(workoutsData?.content)
           ? workoutsData.content
@@ -181,8 +188,8 @@ const DashboardPage: React.FC = () => {
   const muscleObj = getMetric(latestReport, ['skeletal_muscle_mass', 'muscle_mass', 'fat_free_mass']);
 
   const caloriesConsumed = Math.round(dailySummary?.totalCalories || 0);
-  const caloriesGoal = nutritionGoal?.dailyCalorieTarget || 2000;
-  const caloriePct = Math.min(Math.round((caloriesConsumed / caloriesGoal) * 100), 100);
+  const caloriesGoal = nutritionGoal?.caloriesKcal || 2000;
+  const caloriePct = caloriesGoal > 0 ? Math.min(Math.round((caloriesConsumed / caloriesGoal) * 100), 100) : 0;
 
   const formattedTodayDate = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
@@ -401,14 +408,16 @@ const DashboardPage: React.FC = () => {
                     className="flex items-center justify-between rounded-lg border border-surface-100 bg-surface-50 p-3.5 dark:border-surface-800 dark:bg-surface-950"
                   >
                     <div>
-                      <h4 className="text-sm font-semibold text-surface-900 dark:text-surface-100">Workout session</h4>
+                      <h4 className="text-sm font-semibold text-surface-900 dark:text-surface-100">
+                        {workout.sessionName || 'Workout session'}
+                      </h4>
                       <p className="muted mt-0.5 text-xs">
-                        {workout.startTime ? new Date(workout.startTime).toLocaleDateString() : 'Recent'}
+                        {workout.startedAt ? new Date(workout.startedAt).toLocaleDateString() : 'Recent'}
                         {workout.durationMinutes ? ` · ${workout.durationMinutes} mins` : ''}
                       </p>
                     </div>
                     <span className="rounded-lg bg-brand-500/10 px-2.5 py-1 text-xs font-medium text-brand-700 dark:text-brand-400">
-                      {workout.exerciseSets?.length || 0} sets
+                      {workout.sets?.length || 0} sets
                     </span>
                   </div>
                 ))}
@@ -456,7 +465,7 @@ const DashboardPage: React.FC = () => {
                       <p className="muted mt-0.5 text-xs">{meal.items?.length || 0} items logged</p>
                     </div>
                     <span className="rounded-lg bg-amber-500/10 px-2.5 py-1 font-mono text-xs font-semibold text-amber-700 dark:text-amber-400">
-                      {meal.totalCalories || 0} kcal
+                      {Math.round(meal.totals?.calories || 0)} kcal
                     </span>
                   </div>
                 ))}

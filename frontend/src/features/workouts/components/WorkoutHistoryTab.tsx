@@ -80,6 +80,7 @@ export const WorkoutHistoryTab: React.FC = () => {
   const [newSetReps, setNewSetReps] = useState<string>('10');
   const [editError, setEditError] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState<boolean>(false);
+  const [deleteSessionId, setDeleteSessionId] = useState<string | null>(null);
 
   const fetchHistory = async () => {
     setLoading(true);
@@ -339,11 +340,16 @@ export const WorkoutHistoryTab: React.FC = () => {
     }
   };
 
-  const handleDeleteSession = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this completed workout session record?')) return;
+  const handleDeleteSession = (id: string) => {
+    setDeleteSessionId(id);
+  };
+
+  const confirmDeleteSession = async () => {
+    if (!deleteSessionId) return;
     try {
-      await workoutApi.deleteSession(id);
+      await workoutApi.deleteSession(deleteSessionId);
       toast.success('Workout session removed.', 'Deleted');
+      setDeleteSessionId(null);
       fetchHistory();
     } catch (err: any) {
       console.error('Failed to delete session:', err);
@@ -828,6 +834,40 @@ export const WorkoutHistoryTab: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Workout Session Confirmation Modal */}
+      {deleteSessionId && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setDeleteSessionId(null)}
+        >
+          <div
+            className="bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-lg font-bold text-surface-900 dark:text-surface-100">Delete Workout Session</h3>
+            <p className="text-sm text-surface-600 dark:text-surface-300">
+              Are you sure you want to delete this completed workout session record?
+            </p>
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteSessionId(null)}
+                className="px-4 py-2 rounded-xl bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteSession}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-semibold cursor-pointer"
+              >
+                Delete Session
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { WorkoutPlansTab, WorkoutPlan } from './components/WorkoutPlansTab';
 import { ActiveSessionTab, ActiveSessionData } from './components/ActiveSessionTab';
 import { WorkoutHistoryTab } from './components/WorkoutHistoryTab';
@@ -7,11 +7,38 @@ import { workoutApi } from '../../api/workout.api';
 import { downloadWorkoutSummaryPdf } from '../../utils/workoutPdfReport';
 import { toast } from '../../stores/toastStore';
 
+const ACTIVE_SESSION_STORAGE_KEY = 'physiqo_active_workout_session';
+
+const parseTargetReps = (repsStr?: string): number => {
+  if (!repsStr) return 10;
+  const match = repsStr.match(/(\d+)/);
+  return match?.[1] ? Math.max(1, parseInt(match[1], 10)) : 10;
+};
+
 const WorkoutsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'plans' | 'active' | 'history' | 'library'>('plans');
-  const [activeSession, setActiveSession] = useState<ActiveSessionData | null>(null);
+  const [activeSession, setActiveSession] = useState<ActiveSessionData | null>(() => {
+    try {
+      const saved = localStorage.getItem(ACTIVE_SESSION_STORAGE_KEY);
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
   const [isExercisePickerOpen, setIsExercisePickerOpen] = useState<boolean>(false);
   const [exportingPdf, setExportingPdf] = useState<boolean>(false);
+
+  useEffect(() => {
+    try {
+      if (activeSession) {
+        localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, JSON.stringify(activeSession));
+      } else {
+        localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage quota failures
+    }
+  }, [activeSession]);
 
   const handleExportSummaryPdf = async () => {
     setExportingPdf(true);
@@ -32,27 +59,27 @@ const WorkoutsPage: React.FC = () => {
     }
   };
 
-  const handleStartPlanSession = (plan: WorkoutPlan) => {
-    const firstDay = plan.days?.[0];
+  const handleStartPlanSession = (plan: WorkoutPlan, dayIndex = 0) => {
+    const selectedDay = plan.days?.[dayIndex] || plan.days?.[0];
     const planExercises =
-      firstDay?.exercises && firstDay.exercises.length > 0
-        ? firstDay.exercises.map((ex, idx) => ({
-            exerciseId: ex.exerciseId || `plan-ex-${idx + 1}`,
-            exerciseName: ex.exerciseName || 'Exercise',
+      selectedDay?.exercises && selectedDay.exercises.length > 0
+        ? selectedDay.exercises.map((ex, idx) => ({
+            exerciseId: ex.exercise?.id || ex.exerciseId || `plan-ex-${idx + 1}`,
+            exerciseName: ex.exercise?.name || ex.exerciseName || 'Exercise',
             sets: Array.from({ length: ex.targetSets || 3 }, (_, sIdx) => ({
               setNumber: sIdx + 1,
               weightKg: 50,
-              reps: ex.targetRepsMin || 10,
+              reps: parseTargetReps(ex.targetReps),
               completed: false,
             })),
           }))
         : [
             {
               exerciseId: 'plan-ex-1',
-              exerciseName: 'Barbell Bench Press',
+              exerciseName: 'Bench Press',
               sets: [
-                { setNumber: 1, weightKg: 70, reps: 10, completed: false },
-                { setNumber: 2, weightKg: 75, reps: 8, completed: false },
+                { setNumber: 1, weightKg: 60, reps: 10, completed: false },
+                { setNumber: 2, weightKg: 70, reps: 8, completed: false },
                 { setNumber: 3, weightKg: 80, reps: 6, completed: false },
               ],
             },
@@ -66,9 +93,10 @@ const WorkoutsPage: React.FC = () => {
             },
           ];
 
+    const daySuffix = selectedDay?.name || selectedDay?.dayName ? ` — ${selectedDay.name || selectedDay.dayName}` : '';
     setActiveSession({
       planId: plan.id,
-      sessionName: `${plan.name} Session`,
+      sessionName: `${plan.name}${daySuffix}`,
       startedAt: new Date().toISOString(),
       exercises: planExercises,
     });
@@ -107,7 +135,6 @@ const WorkoutsPage: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
-      {/* Top Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-3xl font-bold text-surface-900 dark:text-surface-100 tracking-tight">Workout Tracker</h1>
@@ -143,7 +170,7 @@ const WorkoutsPage: React.FC = () => {
                   exercises: [
                     {
                       exerciseId: 'default-ex',
-                      exerciseName: 'Barbell Squat',
+                      exerciseName: 'Squat',
                       sets: [{ setNumber: 1, weightKg: 80, reps: 8, completed: false }],
                     },
                   ],
@@ -158,7 +185,6 @@ const WorkoutsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Tabs Bar */}
       <div className="flex space-x-2 border-b border-surface-200 dark:border-surface-800 pb-2 overflow-x-auto custom-scrollbar">
         <button
           onClick={() => setActiveTab('plans')}
@@ -180,9 +206,7 @@ const WorkoutsPage: React.FC = () => {
           }`}
         >
           <span>⏱ Active Session</span>
-          {activeSession && (
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          )}
+          {activeSession && <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>}
         </button>
 
         <button
@@ -208,11 +232,8 @@ const WorkoutsPage: React.FC = () => {
         </button>
       </div>
 
-      {/* Main Tab Content */}
       <div className="bg-white dark:bg-surface-900 p-5 sm:p-6 rounded-2xl border border-surface-200 dark:border-surface-800 min-h-[500px] shadow-2xl">
-        {activeTab === 'plans' && (
-          <WorkoutPlansTab onStartPlanSession={handleStartPlanSession} />
-        )}
+        {activeTab === 'plans' && <WorkoutPlansTab onStartPlanSession={handleStartPlanSession} />}
 
         {activeTab === 'active' && (
           <ActiveSessionTab
@@ -226,27 +247,22 @@ const WorkoutsPage: React.FC = () => {
         {activeTab === 'history' && <WorkoutHistoryTab />}
 
         {activeTab === 'library' && (
-          <ExerciseLibraryTab
-            onSelectForActiveSession={handleAddExerciseToActiveSession}
-          />
+          <ExerciseLibraryTab onSelectForActiveSession={handleAddExerciseToActiveSession} />
         )}
       </div>
 
-      {/* Modal Exercise Picker for Active Session */}
       {isExercisePickerOpen && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-3xl w-full max-h-[85vh] flex flex-col p-6 space-y-4 shadow-2xl relative">
             <button
               onClick={() => setIsExercisePickerOpen(false)}
-              className="absolute top-4 right-4 text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100"
+              className="absolute top-4 right-4 text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100 cursor-pointer"
             >
               ✕
             </button>
             <h3 className="text-xl font-bold text-surface-900 dark:text-surface-100">Select Exercise to Add</h3>
             <div className="flex-1 overflow-y-auto pr-1">
-              <ExerciseLibraryTab
-                onSelectForActiveSession={handleAddExerciseToActiveSession}
-              />
+              <ExerciseLibraryTab onSelectForActiveSession={handleAddExerciseToActiveSession} />
             </div>
           </div>
         </div>

@@ -36,8 +36,9 @@ public class BodyCompositionController {
     @PostMapping("/reports/upload")
     public ResponseEntity<BodyCompReportDto> uploadReport(
             @CurrentUser UserPrincipal currentUser,
-            @RequestParam("file") MultipartFile file) {
-        BodyCompReportDto response = bodyCompositionService.uploadAndExtractReport(currentUser.getId(), file);
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "reportType", defaultValue = "INBODY") String reportType) {
+        BodyCompReportDto response = bodyCompositionService.uploadAndExtractReport(currentUser.getId(), file, reportType);
         return ResponseEntity.ok(response);
     }
     

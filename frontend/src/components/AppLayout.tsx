@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../stores/authStore';
+import { authApi } from '../api/auth.api';
 import { NotificationBell } from '../features/notifications/NotificationBell';
 import { useTheme } from '../hooks/useTheme';
 
@@ -22,6 +23,16 @@ const AppLayout: React.FC = () => {
   const { logout, user } = useAuthStore();
   const { theme, toggleTheme } = useTheme();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  const handleLogout = async () => {
+    try {
+      await authApi.logout();
+    } catch {
+      // Clear local session regardless of server response
+    } finally {
+      logout();
+    }
+  };
 
   useEffect(() => {
     setMobileNavOpen(false);
@@ -69,7 +80,7 @@ const AppLayout: React.FC = () => {
         </Link>
         <button
           type="button"
-          onClick={logout}
+          onClick={handleLogout}
           className="w-full rounded-xl px-3 py-2 text-left text-sm text-red-600 transition-colors hover:bg-red-50 dark:text-red-400 dark:hover:bg-surface-800"
         >
           Logout

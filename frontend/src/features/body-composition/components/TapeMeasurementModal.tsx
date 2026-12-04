@@ -12,6 +12,8 @@ export interface TapeMeasurementData {
   hipsCm?: number;
   leftBicepCm?: number;
   rightBicepCm?: number;
+  leftForearmCm?: number;
+  rightForearmCm?: number;
   leftThighCm?: number;
   rightThighCm?: number;
   leftCalfCm?: number;
@@ -31,6 +33,8 @@ type BodyPartKey =
   | 'chest' 
   | 'leftBicep' 
   | 'rightBicep' 
+  | 'leftForearm'
+  | 'rightForearm'
   | 'waist' 
   | 'belly' 
   | 'hips' 
@@ -55,6 +59,8 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
     chest: { val: '', unit: defaultUnit || 'cm' },
     leftBicep: { val: '', unit: defaultUnit || 'cm' },
     rightBicep: { val: '', unit: defaultUnit || 'cm' },
+    leftForearm: { val: '', unit: defaultUnit || 'cm' },
+    rightForearm: { val: '', unit: defaultUnit || 'cm' },
     waist: { val: '', unit: defaultUnit || 'cm' },
     belly: { val: '', unit: defaultUnit || 'cm' },
     hips: { val: '', unit: defaultUnit || 'cm' },
@@ -89,7 +95,9 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
   useEffect(() => {
     if (initialData) {
       if (initialData.measuredAt) {
-        setDate(new Date(initialData.measuredAt).toISOString().slice(0, 10));
+        const d = new Date(initialData.measuredAt);
+        const pad = (n: number) => n.toString().padStart(2, '0');
+        setDate(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
       }
       setWeightKg(initialData.weightKg != null ? initialData.weightKg.toString() : '');
       setNotes(initialData.notes || '');
@@ -99,6 +107,8 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
         chest: { val: formatInitialValue(initialData.chestCm, defaultUnit), unit: defaultUnit },
         leftBicep: { val: formatInitialValue(initialData.leftBicepCm, defaultUnit), unit: defaultUnit },
         rightBicep: { val: formatInitialValue(initialData.rightBicepCm, defaultUnit), unit: defaultUnit },
+        leftForearm: { val: formatInitialValue(initialData.leftForearmCm, defaultUnit), unit: defaultUnit },
+        rightForearm: { val: formatInitialValue(initialData.rightForearmCm, defaultUnit), unit: defaultUnit },
         waist: { val: formatInitialValue(initialData.waistCm, defaultUnit), unit: defaultUnit },
         belly: { val: formatInitialValue(initialData.bellyCm, defaultUnit), unit: defaultUnit },
         hips: { val: formatInitialValue(initialData.hipsCm, defaultUnit), unit: defaultUnit },
@@ -179,8 +189,10 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
     setError(null);
 
     try {
+      const [yr, mo, dy] = date.split('-').map(Number);
+      const localNoon = new Date(yr || 2026, (mo || 1) - 1, dy || 1, 12, 0, 0);
       const payload: any = {
-        measuredAt: new Date(date).toISOString(),
+        measuredAt: localNoon.toISOString(),
         weightKg: weightKg ? parseFloat(weightKg) : null,
         neckCm: fieldToCm(fields.neck),
         chestCm: fieldToCm(fields.chest),
@@ -189,6 +201,8 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
         hipsCm: fieldToCm(fields.hips),
         leftBicepCm: fieldToCm(fields.leftBicep),
         rightBicepCm: fieldToCm(fields.rightBicep),
+        leftForearmCm: fieldToCm(fields.leftForearm),
+        rightForearmCm: fieldToCm(fields.rightForearm),
         leftThighCm: fieldToCm(fields.leftThigh),
         rightThighCm: fieldToCm(fields.rightThigh),
         leftCalfCm: fieldToCm(fields.leftCalf),
@@ -217,6 +231,8 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
     { key: 'chest', label: 'Chest' },
     { key: 'leftBicep', label: 'Left Bicep' },
     { key: 'rightBicep', label: 'Right Bicep' },
+    { key: 'leftForearm', label: 'Left Forearm' },
+    { key: 'rightForearm', label: 'Right Forearm' },
     { key: 'waist', label: 'Waist' },
     { key: 'belly', label: 'Belly / Abdomen' },
     { key: 'hips', label: 'Hips' },
@@ -232,26 +248,26 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
       onClick={onClose}
     >
       <div 
-        className="relative my-auto bg-surface-900 border border-surface-700/80 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl animate-in fade-in zoom-in-95 duration-150 overflow-hidden"
+        className="relative my-auto bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-700/80 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl animate-in fade-in zoom-in-95 duration-150 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Pinned Absolute Top-Right Close Button */}
         <button
           onClick={onClose}
           aria-label="Close modal"
-          className="absolute top-3.5 right-3.5 z-20 w-9 h-9 text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100 bg-surface-100 dark:bg-surface-800/90 hover:bg-surface-200 dark:hover:bg-surface-700 rounded-full border border-surface-600 transition-all flex items-center justify-center font-bold text-base shadow-lg cursor-pointer"
+          className="absolute top-3.5 right-3.5 z-20 w-9 h-9 text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100 bg-surface-100 dark:bg-surface-800/90 hover:bg-surface-200 dark:hover:bg-surface-700 rounded-full border border-surface-300 dark:border-surface-600 transition-all flex items-center justify-center font-bold text-base shadow-lg cursor-pointer"
         >
           ✕
         </button>
 
         {/* Header */}
-        <div className="flex justify-between items-center px-5 py-4 pr-14 border-b border-surface-200 dark:border-surface-800 bg-surface-900 shrink-0">
+        <div className="flex justify-between items-center px-5 py-4 pr-14 border-b border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 shrink-0">
           <div>
             <h3 className="text-xl font-bold text-surface-900 dark:text-surface-100">
               {initialData?.id ? 'Edit Tape Measurement' : 'Log Tape Measurement'}
             </h3>
             <p className="text-xs text-surface-500 dark:text-surface-400 mt-0.5">
-              Record circumference measurements across all 11 body parts
+              Record circumference measurements across body parts
             </p>
           </div>
         </div>
@@ -303,13 +319,13 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
                 {/* Global Unit Switcher inside Modal */}
                 <div className="flex items-center gap-2 bg-surface-50 dark:bg-surface-950 px-2.5 py-1 rounded-xl border border-surface-200 dark:border-surface-800">
                   <span className="text-[11px] font-medium text-surface-500 dark:text-surface-400">Unit:</span>
-                  <div className="flex bg-surface-900 border border-surface-700 rounded-lg p-0.5 text-xs">
+                  <div className="flex bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg p-0.5 text-xs">
                     <button
                       type="button"
                       onClick={() => setAllUnits('cm')}
                       className={`px-2.5 py-0.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
                         activeGlobalUnit === 'cm'
-                          ? 'bg-indigo-600 text-surface-900 dark:text-surface-100 shadow'
+                          ? 'bg-indigo-600 text-white shadow'
                           : 'text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100'
                       }`}
                     >
@@ -320,7 +336,7 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
                       onClick={() => setAllUnits('in')}
                       className={`px-2.5 py-0.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
                         activeGlobalUnit === 'in'
-                          ? 'bg-indigo-600 text-surface-900 dark:text-surface-100 shadow'
+                          ? 'bg-indigo-600 text-white shadow'
                           : 'text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100'
                       }`}
                     >
@@ -341,14 +357,14 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
                           {label}
                         </label>
                         {/* Per-Field Unit Toggle */}
-                        <div className="flex bg-surface-900 border border-surface-700 rounded p-0.5 text-[10px] shrink-0">
+                        <div className="flex bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded p-0.5 text-[10px] shrink-0">
                           <button
                             type="button"
                             onClick={() => toggleFieldUnit(key, 'cm')}
                             className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
                               field.unit === 'cm'
-                                ? 'bg-indigo-600 text-surface-900 dark:text-surface-100 font-bold'
-                                : 'text-surface-500 dark:text-surface-400 hover:text-gray-200'
+                                ? 'bg-indigo-600 text-white font-bold'
+                                : 'text-surface-500 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200'
                             }`}
                           >
                             cm
@@ -358,8 +374,8 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
                             onClick={() => toggleFieldUnit(key, 'in')}
                             className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
                               field.unit === 'in'
-                                ? 'bg-indigo-600 text-surface-900 dark:text-surface-100 font-bold'
-                                : 'text-surface-500 dark:text-surface-400 hover:text-gray-200'
+                                ? 'bg-indigo-600 text-white font-bold'
+                                : 'text-surface-500 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200'
                             }`}
                           >
                             in
@@ -374,7 +390,7 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
                           placeholder="0.0"
                           value={field.val}
                           onChange={(e) => updateFieldValue(key, e.target.value)}
-                          className="w-full bg-surface-900 border border-surface-700 text-surface-900 dark:text-surface-100 text-sm rounded-lg pl-2.5 pr-8 py-1.5 focus:outline-none focus:border-brand-500 font-mono"
+                          className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-sm rounded-lg pl-2.5 pr-8 py-1.5 focus:outline-none focus:border-brand-500 font-mono"
                         />
                         <span className="absolute right-2.5 top-2 text-[10px] text-surface-500 dark:text-surface-400 font-mono pointer-events-none uppercase">
                           {field.unit}
@@ -401,7 +417,7 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
           </div>
 
           {/* Footer */}
-          <div className="p-3.5 px-5 border-t border-surface-200 dark:border-surface-800 bg-surface-900 shrink-0 flex justify-end gap-3">
+          <div className="p-3.5 px-5 border-t border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 shrink-0 flex justify-end gap-3">
             <button
               type="button"
               onClick={onClose}

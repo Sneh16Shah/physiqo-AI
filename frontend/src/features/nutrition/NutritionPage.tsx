@@ -146,20 +146,30 @@ const NutritionPage: React.FC = () => {
     }
   };
 
-  const handleAIAdd = async (estimatedData: any) => {
+  const parsePortionGrams = (portionStr?: string): number => {
+    if (!portionStr) return 100;
+    const match = portionStr.match(/(\d+(?:\.\d+)?)\s*g\b/i);
+    if (match?.[1]) {
+      return Math.max(1, Math.round(parseFloat(match[1])));
+    }
+    return 100;
+  };
+
+  const handleAIAdd = async (estimatedData: any, selectedMealType?: string) => {
     if (!estimatedData?.items || estimatedData.items.length === 0) return;
+    const mealTypeToUse = selectedMealType || targetMealType;
     try {
       const itemsToLog = [];
       for (const item of estimatedData.items) {
-        // Create custom food entry for estimated item
+        const portionGrams = item.portion_grams || parsePortionGrams(item.portion_size);
         const foodRes = await nutritionApi.createCustomFood({
           name: item.name,
-          servingSizeG: item.portion_grams || 100,
-          servingLabel: `${item.portion_grams || 100}g`,
-          caloriesKcal: item.calories || 150,
-          proteinG: item.protein_g || 10,
-          carbsG: item.carbs_g || 15,
-          fatG: item.fat_g || 5,
+          servingSizeG: portionGrams,
+          servingLabel: item.portion_size || `${portionGrams}g`,
+          caloriesKcal: Math.max(0, Math.round(Number(item.calories || 0))),
+          proteinG: Math.max(0, Number(item.protein_g || 0)),
+          carbsG: Math.max(0, Number(item.carbs_g || 0)),
+          fatG: Math.max(0, Number(item.fat_g || 0)),
           custom: true,
         });
         itemsToLog.push({
@@ -169,12 +179,12 @@ const NutritionPage: React.FC = () => {
       }
 
       await nutritionApi.createMeal({
-        mealType: targetMealType,
+        mealType: mealTypeToUse,
         mealDate: date,
         items: itemsToLog,
       });
 
-      toast.success(`Saved AI meal estimate to ${targetMealType.toLowerCase()}!`, 'Meal Saved');
+      toast.success(`Saved AI meal estimate to ${mealTypeToUse.toLowerCase()}!`, 'Meal Saved');
       fetchNutritionData();
     } catch (err) {
       console.error('Failed to save AI estimate meal:', err);
@@ -185,7 +195,7 @@ const NutritionPage: React.FC = () => {
   return (
     <div className="max-w-7xl mx-auto p-6 space-y-8 relative animate-fade-in">
       {/* Top Header & Navigation */}
-      <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-4 bg-surface-900/60 p-5 rounded-2xl border border-surface-200 dark:border-surface-800">
+      <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-4 bg-white dark:bg-surface-900 p-5 rounded-2xl border border-surface-200 dark:border-surface-800">
         <div>
           <h1 className="text-2xl md:text-3xl font-bold text-surface-900 dark:text-surface-100 tracking-tight">Daily Nutrition</h1>
           <p className="text-xs text-surface-500 dark:text-surface-400 mt-1">
@@ -233,7 +243,7 @@ const NutritionPage: React.FC = () => {
               setTargetMealType('BREAKFAST');
               setIsAIModalOpen(true);
             }}
-            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-surface-900 dark:text-surface-100 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-indigo-600/20 transition-all cursor-pointer"
+            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-indigo-600/20 transition-all cursor-pointer"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
@@ -279,11 +289,11 @@ const NutritionPage: React.FC = () => {
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {/* Calories */}
-          <div className="bg-white dark:bg-surface-900 p-4 rounded-2xl border border-surface-200 dark:border-surface-800 space-y-2 hover:border-surface-700 transition-all">
+          <div className="bg-white dark:bg-surface-900 p-4 rounded-2xl border border-surface-200 dark:border-surface-800 space-y-2 hover:border-surface-300 dark:hover:border-surface-700 transition-all">
             <div className="flex justify-between items-center">
               <span className="text-xs font-medium text-surface-500 dark:text-surface-400">Calories</span>
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-brand-500/15 text-brand-400 font-bold">
-                {Math.round((totalCalories / goal.caloriesKcal) * 100)}%
+                {goal.caloriesKcal > 0 ? Math.round((totalCalories / goal.caloriesKcal) * 100) : 0}%
               </span>
             </div>
             <p className="text-2xl font-extrabold text-surface-900 dark:text-surface-100">
@@ -292,17 +302,17 @@ const NutritionPage: React.FC = () => {
             <div className="w-full bg-surface-50 dark:bg-surface-950 h-2.5 rounded-full overflow-hidden border border-surface-200 dark:border-surface-800">
               <div
                 className="bg-brand-500 h-full rounded-full transition-all duration-500"
-                style={{ width: `${Math.min(100, (totalCalories / goal.caloriesKcal) * 100)}%` }}
+                style={{ width: `${goal.caloriesKcal > 0 ? Math.min(100, (totalCalories / goal.caloriesKcal) * 100) : 0}%` }}
               />
             </div>
           </div>
 
           {/* Protein */}
-          <div className="bg-white dark:bg-surface-900 p-4 rounded-2xl border border-surface-200 dark:border-surface-800 space-y-2 hover:border-surface-700 transition-all">
+          <div className="bg-white dark:bg-surface-900 p-4 rounded-2xl border border-surface-200 dark:border-surface-800 space-y-2 hover:border-surface-300 dark:hover:border-surface-700 transition-all">
             <div className="flex justify-between items-center">
-              <span className="text-xs font-medium text-blue-400">Protein</span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-400 font-bold">
-                {Math.round((totalProtein / goal.proteinG) * 100)}%
+              <span className="text-xs font-medium text-blue-500 dark:text-blue-400">Protein</span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-500 dark:text-blue-400 font-bold">
+                {goal.proteinG > 0 ? Math.round((totalProtein / goal.proteinG) * 100) : 0}%
               </span>
             </div>
             <p className="text-2xl font-extrabold text-surface-900 dark:text-surface-100">
@@ -311,17 +321,17 @@ const NutritionPage: React.FC = () => {
             <div className="w-full bg-surface-50 dark:bg-surface-950 h-2.5 rounded-full overflow-hidden border border-surface-200 dark:border-surface-800">
               <div
                 className="bg-blue-500 h-full rounded-full transition-all duration-500"
-                style={{ width: `${Math.min(100, (totalProtein / goal.proteinG) * 100)}%` }}
+                style={{ width: `${goal.proteinG > 0 ? Math.min(100, (totalProtein / goal.proteinG) * 100) : 0}%` }}
               />
             </div>
           </div>
 
           {/* Carbs */}
-          <div className="bg-white dark:bg-surface-900 p-4 rounded-2xl border border-surface-200 dark:border-surface-800 space-y-2 hover:border-surface-700 transition-all">
+          <div className="bg-white dark:bg-surface-900 p-4 rounded-2xl border border-surface-200 dark:border-surface-800 space-y-2 hover:border-surface-300 dark:hover:border-surface-700 transition-all">
             <div className="flex justify-between items-center">
-              <span className="text-xs font-medium text-emerald-400">Carbs</span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-bold">
-                {Math.round((totalCarbs / goal.carbsG) * 100)}%
+              <span className="text-xs font-medium text-emerald-500 dark:text-emerald-400">Carbs</span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 font-bold">
+                {goal.carbsG > 0 ? Math.round((totalCarbs / goal.carbsG) * 100) : 0}%
               </span>
             </div>
             <p className="text-2xl font-extrabold text-surface-900 dark:text-surface-100">
@@ -330,17 +340,17 @@ const NutritionPage: React.FC = () => {
             <div className="w-full bg-surface-50 dark:bg-surface-950 h-2.5 rounded-full overflow-hidden border border-surface-200 dark:border-surface-800">
               <div
                 className="bg-emerald-500 h-full rounded-full transition-all duration-500"
-                style={{ width: `${Math.min(100, (totalCarbs / goal.carbsG) * 100)}%` }}
+                style={{ width: `${goal.carbsG > 0 ? Math.min(100, (totalCarbs / goal.carbsG) * 100) : 0}%` }}
               />
             </div>
           </div>
 
           {/* Fat */}
-          <div className="bg-white dark:bg-surface-900 p-4 rounded-2xl border border-surface-200 dark:border-surface-800 space-y-2 hover:border-surface-700 transition-all">
+          <div className="bg-white dark:bg-surface-900 p-4 rounded-2xl border border-surface-200 dark:border-surface-800 space-y-2 hover:border-surface-300 dark:hover:border-surface-700 transition-all">
             <div className="flex justify-between items-center">
-              <span className="text-xs font-medium text-amber-400">Fat</span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 font-bold">
-                {Math.round((totalFat / goal.fatG) * 100)}%
+              <span className="text-xs font-medium text-amber-500 dark:text-amber-400">Fat</span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500 dark:text-amber-400 font-bold">
+                {goal.fatG > 0 ? Math.round((totalFat / goal.fatG) * 100) : 0}%
               </span>
             </div>
             <p className="text-2xl font-extrabold text-surface-900 dark:text-surface-100">
@@ -349,7 +359,7 @@ const NutritionPage: React.FC = () => {
             <div className="w-full bg-surface-50 dark:bg-surface-950 h-2.5 rounded-full overflow-hidden border border-surface-200 dark:border-surface-800">
               <div
                 className="bg-amber-500 h-full rounded-full transition-all duration-500"
-                style={{ width: `${Math.min(100, (totalFat / goal.fatG) * 100)}%` }}
+                style={{ width: `${goal.fatG > 0 ? Math.min(100, (totalFat / goal.fatG) * 100) : 0}%` }}
               />
             </div>
           </div>
@@ -556,6 +566,7 @@ const NutritionPage: React.FC = () => {
         isOpen={isAIModalOpen}
         onClose={() => setIsAIModalOpen(false)}
         onAddToLog={handleAIAdd}
+        defaultMealType={targetMealType}
       />
     </div>
   );
