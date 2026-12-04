@@ -58,7 +58,7 @@ const AppLayout: React.FC = () => {
     <>
       <div className="flex h-16 items-center px-5 border-b border-surface-200 dark:border-surface-800">
         <Link to="/" className="text-xl font-bold tracking-tight text-surface-900 dark:text-surface-100">
-          Physiq<span className="text-brand-600 dark:text-brand-400">O</span>
+          Physiq<span className="text-brand-600 dark:text-brand-400">Lab</span>
         </Link>
       </div>
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
@@ -108,7 +108,7 @@ const AppLayout: React.FC = () => {
           <aside className="absolute inset-y-0 left-0 flex w-[min(18rem,85vw)] flex-col bg-white shadow-xl animate-slide-in dark:bg-surface-900">
             <div className="flex items-center justify-between border-b border-surface-200 px-4 dark:border-surface-800">
               <span className="py-4 text-lg font-bold tracking-tight">
-                Physiq<span className="text-brand-600 dark:text-brand-400">O</span>
+                Physiq<span className="text-brand-600 dark:text-brand-400">Lab</span>
               </span>
               <button
                 type="button"
@@ -140,7 +140,7 @@ const AppLayout: React.FC = () => {
               </svg>
             </button>
             <span className="text-base font-bold tracking-tight md:hidden">
-              Physiq<span className="text-brand-600 dark:text-brand-400">O</span>
+              Physiq<span className="text-brand-600 dark:text-brand-400">Lab</span>
             </span>
           </div>
           <div className="flex items-center gap-1 sm:gap-2">

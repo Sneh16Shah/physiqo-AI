@@ -28,7 +28,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
         </div>
         {!collapsed && (
           <span className="text-lg font-bold tracking-tight text-surface-100 animate-fade-in">
-            Physiq<span className="text-brand-400">O</span>
+            Physiq<span className="text-brand-400">Lab</span>
           </span>
         )}
       </div>

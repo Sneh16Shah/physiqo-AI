@@ -73,7 +73,7 @@ export function RegisterScreen({ navigation }: Props) {
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
           <Text style={styles.brand}>Create Account</Text>
-          <Text style={styles.subtitle}>Join PhysiqO-AI on iOS & Android</Text>
+          <Text style={styles.subtitle}>Join PhysiqLab on iOS & Android</Text>
         </View>
 
         <View style={styles.card}>

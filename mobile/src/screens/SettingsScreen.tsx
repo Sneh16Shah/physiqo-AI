@@ -65,7 +65,7 @@ export function SettingsScreen() {
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Account</Text>
-        <Text style={styles.rowText}>{user?.name || 'PhysiqO User'}</Text>
+        <Text style={styles.rowText}>{user?.name || 'PhysiqLab User'}</Text>
         <Text style={styles.muted}>{user?.email || 'Signed in'}</Text>
       </View>
 

@@ -63,7 +63,7 @@ export function LoginScreen({ navigation }: Props) {
     >
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
-          <Text style={styles.brand}>PhysiqO-AI</Text>
+          <Text style={styles.brand}>PhysiqLab</Text>
           <Text style={styles.subtitle}>Sign in to track workouts, nutrition & body comp</Text>
         </View>
 

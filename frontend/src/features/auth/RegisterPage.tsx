@@ -56,7 +56,7 @@ const RegisterPage: React.FC = () => {
       <div className="relative w-full max-w-md rounded-2xl border border-surface-200 bg-white p-8 shadow-sm dark:border-surface-800 dark:bg-surface-900 dark:shadow-xl">
         <div className="mb-8 text-center">
           <p className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-100">
-            Physiq<span className="text-brand-600 dark:text-brand-400">O</span>
+            Physiq<span className="text-brand-600 dark:text-brand-400">Lab</span>
           </p>
           <h1 className="mt-3 text-lg font-semibold text-surface-800 dark:text-surface-200">Create your account</h1>
           <p className="mt-1 text-sm text-surface-500 dark:text-surface-400">Start tracking composition, training, and nutrition</p>

@@ -259,7 +259,7 @@ export const generateWorkoutSummaryPdfBytes = ({ sessions, plans = [] }: ReportI
 
   if (sessions.length === 0) {
     drawReportBanner(
-      'PhysiqO-AI - Exercise Summary Report',
+      'PhysiqLab - Exercise Summary Report',
       `Generated on ${generatedStr}  |  0 Completed Sessions`
     );
     pdf.drawRect(MARGIN_X, pdf.y - 42, CONTENT_WIDTH, 42, [0.97, 0.98, 0.99], [0.85, 0.88, 0.91]);
@@ -282,7 +282,7 @@ export const generateWorkoutSummaryPdfBytes = ({ sessions, plans = [] }: ReportI
       }
 
       drawReportBanner(
-        'PhysiqO-AI - Exercise Summary Report',
+        'PhysiqLab - Exercise Summary Report',
         idx === 0
           ? `Generated: ${generatedStr}  |  Sessions: ${sessions.length}  |  Total Time: ${totalMinutes} mins  |  Cumulative Volume: ${totalVolume.toLocaleString()} kg  |  Logged Sets: ${totalSets}`
           : `Session ${idx + 1} of ${sessions.length}  |  Generated: ${generatedStr}`
@@ -478,7 +478,7 @@ export const generateWorkoutSummaryPdfBytes = ({ sessions, plans = [] }: ReportI
   if (plans.length > 0) {
     if (sessions.length > 0) {
       pdf.startNewPage();
-      drawReportBanner('PhysiqO-AI - Configured Workout Plans & Goals', `Total Plans: ${plans.length}  |  Generated: ${generatedStr}`);
+      drawReportBanner('PhysiqLab - Configured Workout Plans & Goals', `Total Plans: ${plans.length}  |  Generated: ${generatedStr}`);
     } else {
       pdf.drawText('Configured Workout Plans & Goals', MARGIN_X, pdf.y, { size: 11, bold: true });
       pdf.y -= 14;
@@ -503,7 +503,7 @@ export const generateWorkoutSummaryPdfBytes = ({ sessions, plans = [] }: ReportI
     });
   }
 
-  const pageStreams = pdf.finalizePages(`PhysiqO-AI Exercise Summary Report  |  Exported ${generatedStr}`);
+  const pageStreams = pdf.finalizePages(`PhysiqLab Exercise Summary Report  |  Exported ${generatedStr}`);
   return buildPdfBytes(pageStreams);
 };
 
@@ -514,7 +514,7 @@ export const downloadWorkoutSummaryPdf = (input: ReportInput, filename?: string)
   const link = document.createElement('a');
   const today = new Date().toISOString().split('T')[0];
   link.href = url;
-  link.download = filename || `physiqo-exercise-summary-${today}.pdf`;
+  link.download = filename || `physiqlab-exercise-summary-${today}.pdf`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

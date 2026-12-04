@@ -12,7 +12,7 @@ export function BiometricLockScreen() {
   const authenticate = async () => {
     setError(null);
     const result = await LocalAuthentication.authenticateAsync({
-      promptMessage: 'Unlock PhysiqO-AI',
+      promptMessage: 'Unlock PhysiqLab',
       fallbackLabel: 'Use Device Passcode',
     });
     if (result.success) {
@@ -29,7 +29,7 @@ export function BiometricLockScreen() {
   return (
     <View style={styles.container}>
       <Ionicons name="lock-closed" size={56} color={colors.primary} />
-      <Text style={styles.title}>PhysiqO-AI Locked</Text>
+      <Text style={styles.title}>PhysiqLab Locked</Text>
       <Text style={styles.subtitle}>Verify your identity to continue</Text>
       {error ? <Text style={styles.error}>{error}</Text> : null}
 

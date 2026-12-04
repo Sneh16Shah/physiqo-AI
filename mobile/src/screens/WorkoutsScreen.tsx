@@ -221,7 +221,7 @@ export function WorkoutsScreen() {
         th, td { border: 1px solid #D1D5DB; padding: 6px 8px; text-align: left; font-size: 12px; }
         th { background: #F3F4F6; }
       </style></head><body>
-        <h1>PhysiqO-AI — ${reportTitle}</h1>
+        <h1>PhysiqLab — ${reportTitle}</h1>
         ${rowsHtml || '<p>No workout sessions logged yet.</p>'}
       </body></html>
     `;

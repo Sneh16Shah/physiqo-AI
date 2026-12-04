@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "PhysiqO-AI",
+    "name": "PhysiqLab",
     "slug": "physiqo-ai",
     "scheme": "physiqo",
     "version": "1.0.0",
@@ -11,7 +11,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.physiqo.ai",
       "infoPlist": {
-        "NSFaceIDUsageDescription": "Use Face ID to unlock PhysiqO-AI and protect your fitness data.",
+        "NSFaceIDUsageDescription": "Use Face ID to unlock PhysiqLab and protect your fitness data.",
         "NSCameraUsageDescription": "Capture body composition reports and meal photos for AI analysis.",
         "NSPhotoLibraryUsageDescription": "Select body composition scans or meal photos for AI analysis."
       }
@@ -27,7 +27,9 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "USE_BIOMETRIC",
-        "USE_FINGERPRINT"
+        "USE_FINGERPRINT",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT"
       ]
     },
     "plugins": [
@@ -35,13 +37,27 @@
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": "Allow PhysiqO-AI to unlock your account with Face ID."
+          "faceIDPermission": "Allow PhysiqLab to unlock your account with Face ID."
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      "expo-font",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
     ],
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "542be12e-4810-4dc2-91a1-9210a2c36a11"
+      }
     }
   }
 }

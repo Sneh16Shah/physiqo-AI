@@ -128,7 +128,7 @@ export const WorkoutHistoryTab: React.FC = () => {
     const datePart = sess.startedAt ? new Date(sess.startedAt).toISOString().split('T')[0] : 'session';
     downloadWorkoutSummaryPdf(
       { sessions: [sess] },
-      `physiqo-workout-${datePart}.pdf`
+      `physiqlab-workout-${datePart}.pdf`
     );
     toast.success('Workout session PDF downloaded.', 'PDF Exported');
   };
