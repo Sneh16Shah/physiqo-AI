@@ -28,7 +28,11 @@ public class AiServiceClient {
             RestClient.Builder restClientBuilder,
             @Value("${physiqo.ai.base-url:${AI_SERVICE_URL:http://ai-service:8000}}") String baseUrl,
             @Value("${physiqo.ai.service-key:${AI_SERVICE_KEY:dev-service-key}}") String serviceKey) {
-        String cleanBaseUrl = baseUrl.endsWith("/api/v1") ? baseUrl.substring(0, baseUrl.length() - 7) : baseUrl;
+        String cleanBaseUrl = baseUrl.trim();
+        if (!cleanBaseUrl.startsWith("http://") && !cleanBaseUrl.startsWith("https://")) {
+            cleanBaseUrl = "http://" + cleanBaseUrl;
+        }
+        cleanBaseUrl = cleanBaseUrl.endsWith("/api/v1") ? cleanBaseUrl.substring(0, cleanBaseUrl.length() - 7) : cleanBaseUrl;
         if (cleanBaseUrl.endsWith("/")) {
             cleanBaseUrl = cleanBaseUrl.substring(0, cleanBaseUrl.length() - 1);
         }
