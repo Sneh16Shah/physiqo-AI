@@ -1,0 +1,74 @@
+services:
+  - type: web
+    name: physiqlab-ai
+    runtime: docker
+    dockerfilePath: ./ai-service/Dockerfile
+    dockerContext: ./ai-service
+    region: singapore
+    plan: free
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: AI_SERVICE_KEY
+        generateValue: true
+      - key: AI_PROVIDER
+        value: gemini
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: NVIDIA_API_KEY
+        sync: false
+
+  - type: web
+    name: physiqlab-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    region: singapore
+    plan: free
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: JAVA_TOOL_OPTIONS
+        value: -Xmx320m -Xms128m -XX:+UseSerialGC
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: POSTGRES_USER
+        sync: false
+      - key: POSTGRES_PASSWORD
+        sync: false
+      - key: REDIS_HOST
+        sync: false
+      - key: REDIS_PORT
+        value: "6379"
+      - key: REDIS_PASSWORD
+        sync: false
+      - key: REDIS_SSL
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: AI_SERVICE_KEY
+        fromService:
+          type: web
+          name: physiqlab-ai
+          envVarKey: AI_SERVICE_KEY
+      - key: AI_SERVICE_URL
+        fromService:
+          type: web
+          name: physiqlab-ai
+          property: url
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: REQUIRE_EMAIL_VERIFICATION
+        value: "false"
+      - key: MINIO_ENDPOINT
+        value: https://example.invalid
+      - key: MINIO_ACCESS_KEY
+        value: unused
+      - key: MINIO_SECRET_KEY
+        value: unused
+      - key: MINIO_BUCKET
+        value: physiqo-uploads

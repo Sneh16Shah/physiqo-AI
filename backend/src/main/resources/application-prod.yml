@@ -2,20 +2,25 @@
 # All secrets MUST come from environment variables — never from config files.
 # See docs/DEPLOYMENT.md §4, docs/SECURITY.md §4.
 
+server:
+  port: ${PORT:8080}
+
 spring:
   datasource:
     url: ${SPRING_DATASOURCE_URL}
     username: ${POSTGRES_USER}
     password: ${POSTGRES_PASSWORD}
     hikari:
-      maximum-pool-size: 20
-      minimum-idle: 5
+      maximum-pool-size: ${DB_POOL_MAX:10}
+      minimum-idle: ${DB_POOL_MIN:2}
 
   data:
     redis:
       host: ${REDIS_HOST}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD}
+      ssl:
+        enabled: ${REDIS_SSL:false}
 
   jpa:
     show-sql: false
