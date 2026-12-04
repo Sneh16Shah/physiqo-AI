@@ -10,7 +10,7 @@ COPY . .
 RUN npm run build
 
 # Production stage (non-root nginx-unprivileged)
-FROM nginxinc/nginx-unprivileged:1.27-alpine AS production
+FROM nginxinc/nginx-unprivileged:1.31-alpine AS production
 
 COPY --chown=nginx:nginx security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY --chown=nginx:nginx rate-limit.conf /etc/nginx/conf.d/rate-limit.conf
