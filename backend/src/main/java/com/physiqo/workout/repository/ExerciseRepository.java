@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -32,4 +33,7 @@ public interface ExerciseRepository extends JpaRepository<Exercise, UUID> {
             Pageable pageable);
 
     Optional<Exercise> findByIdAndCreatedBy(UUID id, UUID createdBy);
+
+    @Query("SELECT e FROM Exercise e WHERE LOWER(e.name) = LOWER(:name) AND (e.custom = false OR e.createdBy = :userId)")
+    List<Exercise> findAccessibleByName(@Param("name") String name, @Param("userId") UUID userId);
 }

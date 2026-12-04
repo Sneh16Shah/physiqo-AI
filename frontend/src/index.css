@@ -2,20 +2,30 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ── PhysiqO Dark Theme ──────────────────────────────────────────────────── */
+/* ── PhysiqO Theme (light default, dark via html.dark) ───────────────────── */
 
 @layer base {
   :root {
-    --color-bg-primary: 15 15 20;
-    --color-bg-secondary: 26 26 36;
-    --color-bg-elevated: 42 42 56;
-    --color-border: 61 61 80;
-    --color-text-primary: 232 232 237;
-    --color-text-secondary: 169 169 184;
-    --color-brand: 99 102 241;
+    --color-bg-primary: 247 248 249;
+    --color-bg-secondary: 255 255 255;
+    --color-bg-elevated: 238 240 242;
+    --color-border: 221 225 230;
+    --color-text-primary: 26 29 36;
+    --color-text-secondary: 107 114 128;
+    --color-brand: 13 148 136;
     --color-success: 34 197 94;
     --color-warning: 251 191 36;
     --color-danger: 239 68 68;
+  }
+
+  html.dark {
+    --color-bg-primary: 15 17 21;
+    --color-bg-secondary: 26 29 36;
+    --color-bg-elevated: 42 47 58;
+    --color-border: 61 68 80;
+    --color-text-primary: 238 240 242;
+    --color-text-secondary: 154 163 175;
+    --color-brand: 45 212 191;
   }
 
   * {
@@ -27,7 +37,6 @@
     min-height: 100vh;
   }
 
-  /* Calendar picker icon: Pure white in dark mode, pure black in light mode */
   input[type="date"] {
     cursor: pointer;
   }
@@ -68,30 +77,42 @@
 
 @layer components {
   .glass-card {
-    @apply rounded-2xl border border-surface-700/50 bg-surface-900/80 backdrop-blur-md shadow-xl;
+    @apply rounded-2xl border border-surface-200 bg-white/90 shadow-sm backdrop-blur-md dark:border-surface-700/50 dark:bg-surface-900/80 dark:shadow-xl;
   }
 
   .glass-card-hover {
-    @apply glass-card transition-all duration-300 hover:border-brand-500/30 hover:shadow-brand-500/5 hover:shadow-2xl;
+    @apply glass-card transition-all duration-300 hover:border-brand-500/40 hover:shadow-md hover:shadow-brand-500/5 dark:hover:border-brand-500/30 dark:hover:shadow-2xl;
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-brand-600/25 transition-all duration-200 hover:bg-brand-500 hover:shadow-brand-500/30 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-6 py-2.5 text-sm font-semibold text-white shadow-md shadow-brand-600/20 transition-all duration-200 hover:bg-brand-500 hover:shadow-brand-500/25 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-surface-700 bg-surface-800/50 px-6 py-2.5 text-sm font-medium text-surface-200 transition-all duration-200 hover:bg-surface-700/50 hover:border-surface-600 active:scale-[0.98];
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-surface-200 bg-white px-6 py-2.5 text-sm font-medium text-surface-700 transition-all duration-200 hover:bg-surface-50 hover:border-surface-300 active:scale-[0.98] dark:border-surface-700 dark:bg-surface-800/50 dark:text-surface-200 dark:hover:bg-surface-700/50 dark:hover:border-surface-600;
   }
 
   .input-field {
-    @apply w-full rounded-xl border border-surface-700 bg-surface-900/50 px-4 py-2.5 text-sm text-surface-100 placeholder-surface-500 transition-colors duration-200 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500/50;
+    @apply w-full rounded-xl border border-surface-200 bg-white px-4 py-2.5 text-sm text-surface-900 placeholder-surface-400 transition-colors duration-200 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500/40 dark:border-surface-700 dark:bg-surface-900/50 dark:text-surface-100 dark:placeholder-surface-500 dark:focus:ring-brand-500/50;
   }
 
   .nav-link {
-    @apply flex items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-medium text-surface-400 transition-all duration-200 hover:bg-surface-800/80 hover:text-surface-100;
+    @apply flex items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-medium text-surface-500 transition-all duration-200 hover:bg-surface-100 hover:text-surface-900 dark:text-surface-400 dark:hover:bg-surface-800/80 dark:hover:text-surface-100;
   }
 
   .nav-link-active {
-    @apply nav-link bg-brand-600/10 text-brand-400 border-l-2 border-brand-500;
+    @apply nav-link border-l-2 border-brand-600 bg-brand-600/10 text-brand-700 dark:border-brand-500 dark:text-brand-400;
+  }
+
+  .panel {
+    @apply rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900;
+  }
+
+  .page-title {
+    @apply text-3xl font-bold tracking-tight text-surface-900 dark:text-surface-100;
+  }
+
+  .muted {
+    @apply text-surface-500 dark:text-surface-400;
   }
 }

@@ -31,6 +31,9 @@ public class WorkoutPlan extends AuditableEntity {
     private String goal;
     private String difficulty;
 
+    @Column(name = "target_frequency_days")
+    private Integer targetFrequencyDays = 4;
+
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
 

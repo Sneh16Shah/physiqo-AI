@@ -75,7 +75,7 @@ const ToastCard: React.FC<{ item: ToastItem; onClose: () => void }> = ({ item, o
       </div>
       <button
         onClick={onClose}
-        className="text-gray-400 hover:text-white transition-colors p-1 rounded-md"
+        className="text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100 transition-colors p-1 rounded-md"
       >
         <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />

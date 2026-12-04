@@ -39,9 +39,9 @@ export const AIInsights: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="bg-surface-900 rounded-xl p-6 border border-surface-800 animate-pulse">
-        <div className="h-6 bg-surface-800 rounded w-1/3 mb-4"></div>
-        <div className="h-20 bg-surface-800 rounded mb-2"></div>
+      <div className="panel animate-pulse p-6">
+        <div className="mb-4 h-6 w-1/3 rounded bg-surface-100 dark:bg-surface-800" />
+        <div className="h-20 rounded bg-surface-100 dark:bg-surface-800" />
       </div>
     );
   }
@@ -51,33 +51,40 @@ export const AIInsights: React.FC = () => {
   }
 
   return (
-    <div className="ai-insights bg-gradient-to-r from-indigo-900 to-brand-900 rounded-xl p-6 border border-indigo-500 shadow-lg mb-8">
-      <h2 className="text-xl font-bold text-white mb-4 flex items-center">
-        <svg className="w-6 h-6 mr-2 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+    <div className="panel p-6">
+      <h2 className="mb-4 flex items-center text-lg font-semibold text-surface-900 dark:text-surface-100">
+        <svg className="mr-2 h-5 w-5 text-brand-600 dark:text-brand-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
         </svg>
-        AI Insights
+        Insights
       </h2>
-      <div className="space-y-4">
+      <div className="space-y-3">
         {insights.map((insight) => (
-          <div key={insight.id} className="flex justify-between items-start bg-black/20 p-4 rounded-lg">
+          <div
+            key={insight.id}
+            className="flex items-start justify-between gap-3 rounded-lg border border-surface-100 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-950"
+          >
             <div>
-              <span className="text-xs font-semibold text-indigo-300 uppercase tracking-wider mb-1 block">
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-brand-700 dark:text-brand-400">
                 {insight.type.replace(/_/g, ' ')}
               </span>
-              <p className="text-white text-sm">{insight.message}</p>
+              <p className="text-sm text-surface-700 dark:text-surface-200">{insight.message}</p>
               {insight.actionUrl && (
-                <a href={insight.actionUrl} className="mt-2 inline-block text-indigo-400 text-sm hover:text-indigo-300 font-medium">
-                  {insight.actionText || 'Take Action'} &rarr;
+                <a
+                  href={insight.actionUrl}
+                  className="mt-2 inline-block text-sm font-medium text-brand-700 hover:underline dark:text-brand-400"
+                >
+                  {insight.actionText || 'Take action'} →
                 </a>
               )}
             </div>
             <button
+              type="button"
               onClick={() => handleDismiss(insight.id)}
-              className="text-gray-400 hover:text-white p-1"
+              className="shrink-0 rounded-lg p-1 text-surface-400 hover:bg-surface-200 hover:text-surface-700 dark:hover:bg-surface-800 dark:hover:text-surface-100"
               title="Dismiss"
             >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
             </button>

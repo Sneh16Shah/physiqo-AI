@@ -197,26 +197,26 @@ export const BodyCompTrendsTab: React.FC<Props> = ({ reports, tapeMeasurements, 
   }, [svgCoords, pathD]);
 
   return (
-    <div className="bg-surface-900 border border-surface-800 rounded-2xl p-5 sm:p-6 space-y-6 shadow-xl">
+    <div className="bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl p-5 sm:p-6 space-y-6 shadow-xl">
       {/* Top Header & Controls */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-surface-800 pb-5">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-surface-200 dark:border-surface-800 pb-5">
         <div>
-          <h3 className="text-xl font-bold text-white flex items-center gap-2">
+          <h3 className="text-xl font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
             <span>📈</span> Progress Trends & Analytics
           </h3>
-          <p className="text-xs text-gray-400 mt-0.5">
+          <p className="text-xs text-surface-500 dark:text-surface-400 mt-0.5">
             Visualize body composition changes over time across scans and tape measurements
           </p>
         </div>
 
         {/* Source Toggle (Scans vs Tape) */}
-        <div className="flex bg-surface-950 p-1 rounded-xl border border-surface-800 text-xs">
+        <div className="flex bg-surface-50 dark:bg-surface-950 p-1 rounded-xl border border-surface-200 dark:border-surface-800 text-xs">
           <button
             onClick={() => setSourceType('scans')}
             className={`px-3.5 py-1.5 rounded-lg font-semibold transition-all ${
               sourceType === 'scans'
                 ? 'bg-brand-600 text-white shadow-md'
-                : 'text-gray-400 hover:text-white'
+                : 'text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100'
             }`}
           >
             Body Comp Scans
@@ -226,7 +226,7 @@ export const BodyCompTrendsTab: React.FC<Props> = ({ reports, tapeMeasurements, 
             className={`px-3.5 py-1.5 rounded-lg font-semibold transition-all ${
               sourceType === 'tape'
                 ? 'bg-brand-600 text-white shadow-md'
-                : 'text-gray-400 hover:text-white'
+                : 'text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100'
             }`}
           >
             Tape Measurements
@@ -238,14 +238,14 @@ export const BodyCompTrendsTab: React.FC<Props> = ({ reports, tapeMeasurements, 
       <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3">
         {/* Metric Selector */}
         <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+          <span className="text-xs font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider">
             Select Metric:
           </span>
           {sourceType === 'scans' ? (
             <select
               value={selectedScanMetric}
               onChange={(e) => setSelectedScanMetric(e.target.value)}
-              className="bg-surface-950 border border-surface-700 text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500 font-medium"
+              className="bg-surface-50 dark:bg-surface-950 border border-surface-700 text-surface-900 dark:text-surface-100 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500 font-medium"
             >
               {scanMetricOptions.map((opt) => (
                 <option key={opt.key} value={opt.key}>
@@ -257,7 +257,7 @@ export const BodyCompTrendsTab: React.FC<Props> = ({ reports, tapeMeasurements, 
             <select
               value={selectedTapeMetric}
               onChange={(e) => setSelectedTapeMetric(e.target.value)}
-              className="bg-surface-950 border border-surface-700 text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500 font-medium"
+              className="bg-surface-50 dark:bg-surface-950 border border-surface-700 text-surface-900 dark:text-surface-100 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500 font-medium"
             >
               {tapeMetricOptions.map((opt) => (
                 <option key={opt.key} value={opt.key}>
@@ -269,15 +269,15 @@ export const BodyCompTrendsTab: React.FC<Props> = ({ reports, tapeMeasurements, 
         </div>
 
         {/* Timeframe Selector */}
-        <div className="flex items-center gap-1.5 bg-surface-950 p-1 rounded-xl border border-surface-800">
+        <div className="flex items-center gap-1.5 bg-surface-50 dark:bg-surface-950 p-1 rounded-xl border border-surface-200 dark:border-surface-800">
           {(['1M', '3M', '6M', '1Y', 'ALL'] as const).map((tf) => (
             <button
               key={tf}
               onClick={() => setTimeframe(tf)}
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
                 timeframe === tf
-                  ? 'bg-surface-800 text-brand-400 border border-surface-700'
-                  : 'text-gray-400 hover:text-gray-200'
+                  ? 'bg-surface-100 dark:bg-surface-800 text-brand-400 border border-surface-700'
+                  : 'text-surface-500 dark:text-surface-400 hover:text-gray-200'
               }`}
             >
               {tf}
@@ -289,24 +289,24 @@ export const BodyCompTrendsTab: React.FC<Props> = ({ reports, tapeMeasurements, 
       {/* Summary KPI Cards */}
       {stats && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="bg-surface-950 p-3.5 rounded-xl border border-surface-800">
-            <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider block">
+          <div className="bg-surface-50 dark:bg-surface-950 p-3.5 rounded-xl border border-surface-200 dark:border-surface-800">
+            <span className="text-[11px] font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider block">
               Latest Recorded
             </span>
-            <div className="text-xl font-bold text-white mt-0.5">
+            <div className="text-xl font-bold text-surface-900 dark:text-surface-100 mt-0.5">
               {stats.latestVal.toFixed(1)}{' '}
               <span className="text-xs text-brand-400 font-normal">{stats.unit}</span>
             </div>
           </div>
 
-          <div className="bg-surface-950 p-3.5 rounded-xl border border-surface-800">
-            <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider block">
+          <div className="bg-surface-50 dark:bg-surface-950 p-3.5 rounded-xl border border-surface-200 dark:border-surface-800">
+            <span className="text-[11px] font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider block">
               Total Change
             </span>
             <div
               className={`text-xl font-bold mt-0.5 ${
                 stats.diff === 0
-                  ? 'text-gray-300'
+                  ? 'text-surface-600 dark:text-surface-300'
                   : stats.diff > 0
                   ? 'text-emerald-400'
                   : 'text-emerald-400'
@@ -317,37 +317,37 @@ export const BodyCompTrendsTab: React.FC<Props> = ({ reports, tapeMeasurements, 
             </div>
           </div>
 
-          <div className="bg-surface-950 p-3.5 rounded-xl border border-surface-800">
-            <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider block">
+          <div className="bg-surface-50 dark:bg-surface-950 p-3.5 rounded-xl border border-surface-200 dark:border-surface-800">
+            <span className="text-[11px] font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider block">
               Min / Max Range
             </span>
-            <div className="text-sm font-bold text-white mt-1">
+            <div className="text-sm font-bold text-surface-900 dark:text-surface-100 mt-1">
               {stats.min.toFixed(1)} - {stats.max.toFixed(1)}{' '}
-              <span className="text-xs text-gray-400 font-normal">{stats.unit}</span>
+              <span className="text-xs text-surface-500 dark:text-surface-400 font-normal">{stats.unit}</span>
             </div>
           </div>
 
-          <div className="bg-surface-950 p-3.5 rounded-xl border border-surface-800">
-            <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider block">
+          <div className="bg-surface-50 dark:bg-surface-950 p-3.5 rounded-xl border border-surface-200 dark:border-surface-800">
+            <span className="text-[11px] font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider block">
               Period Average
             </span>
-            <div className="text-sm font-bold text-white mt-1">
+            <div className="text-sm font-bold text-surface-900 dark:text-surface-100 mt-1">
               {stats.avg.toFixed(1)}{' '}
-              <span className="text-xs text-gray-400 font-normal">{stats.unit}</span>
+              <span className="text-xs text-surface-500 dark:text-surface-400 font-normal">{stats.unit}</span>
             </div>
           </div>
         </div>
       )}
 
       {/* Main Interactive Chart Canvas */}
-      <div className="bg-surface-950 border border-surface-800 rounded-xl p-4 relative overflow-hidden">
+      <div className="bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 rounded-xl p-4 relative overflow-hidden">
         {filteredPoints.length === 0 ? (
           <div className="py-16 text-center space-y-3">
-            <div className="w-12 h-12 rounded-full bg-surface-900 border border-surface-800 flex items-center justify-center mx-auto text-xl">
+            <div className="w-12 h-12 rounded-full bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 flex items-center justify-center mx-auto text-xl">
               📉
             </div>
-            <p className="text-sm font-medium text-gray-300">No trend data available for this metric</p>
-            <p className="text-xs text-gray-500 max-w-sm mx-auto">
+            <p className="text-sm font-medium text-surface-600 dark:text-surface-300">No trend data available for this metric</p>
+            <p className="text-xs text-surface-400 dark:text-surface-500 max-w-sm mx-auto">
               Add report logs or tape measurements to start tracking your progress over time.
             </p>
           </div>
@@ -416,7 +416,7 @@ export const BodyCompTrendsTab: React.FC<Props> = ({ reports, tapeMeasurements, 
 
               {/* X-Axis Date Labels */}
               <div
-                className="flex justify-between text-[10px] text-gray-400 font-mono mt-2"
+                className="flex justify-between text-[10px] text-surface-500 dark:text-surface-400 font-mono mt-2"
                 style={{ paddingLeft: `${padding.left}px`, paddingRight: `${padding.right}px` }}
               >
                 <span>{filteredPoints[0]?.dateStr}</span>
@@ -435,8 +435,8 @@ export const BodyCompTrendsTab: React.FC<Props> = ({ reports, tapeMeasurements, 
               {/* Hover Tooltip Overlay */}
               {hoveredPoint && (
                 <div className="absolute top-2 right-4 bg-surface-900 border border-indigo-500/50 p-2.5 rounded-xl shadow-xl text-xs space-y-0.5">
-                  <div className="text-[10px] text-gray-400">{hoveredPoint.dateStr}</div>
-                  <div className="text-sm font-bold text-white">
+                  <div className="text-[10px] text-surface-500 dark:text-surface-400">{hoveredPoint.dateStr}</div>
+                  <div className="text-sm font-bold text-surface-900 dark:text-surface-100">
                     {hoveredPoint.value.toFixed(1)} {hoveredPoint.unit}
                   </div>
                 </div>

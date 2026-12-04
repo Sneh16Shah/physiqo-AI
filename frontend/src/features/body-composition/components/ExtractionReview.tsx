@@ -286,9 +286,9 @@ export const ExtractionReview: React.FC<ExtractionReviewProps> = ({ data, onConf
   );
 
   return (
-    <div className="bg-surface-900 border border-surface-800 rounded-2xl shadow-2xl overflow-hidden p-6 sm:p-8 text-white transition-all">
+    <div className="bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl shadow-2xl overflow-hidden p-6 sm:p-8 text-surface-900 dark:text-surface-100 transition-all">
       {/* Header */}
-      <div className="flex items-center justify-between pb-6 border-b border-surface-800 mb-6">
+      <div className="flex items-center justify-between pb-6 border-b border-surface-200 dark:border-surface-800 mb-6">
         <div>
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-xl bg-brand-500/10 text-brand-400 border border-brand-500/20">
@@ -297,7 +297,7 @@ export const ExtractionReview: React.FC<ExtractionReviewProps> = ({ data, onConf
               </svg>
             </div>
             <div>
-              <h2 className="text-xl font-bold text-white tracking-tight">Review Extracted Data</h2>
+              <h2 className="text-xl font-bold text-surface-900 dark:text-surface-100 tracking-tight">Review Extracted Data</h2>
               <p className="text-xs text-surface-400 mt-0.5">
                 Verify or edit the extracted metrics below. Fields marked with ★ are required.
               </p>
@@ -348,7 +348,7 @@ export const ExtractionReview: React.FC<ExtractionReviewProps> = ({ data, onConf
                 className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border transition-all ${
                   isMissingMandatory
                     ? 'bg-rose-950/20 border-rose-500/40 hover:border-rose-500/60'
-                    : 'bg-surface-950 border-surface-800 hover:border-surface-700'
+                    : 'bg-surface-50 dark:bg-surface-950 border-surface-200 dark:border-surface-800 hover:border-surface-700'
                 }`}
               >
                 {/* Metric Label */}
@@ -381,7 +381,7 @@ export const ExtractionReview: React.FC<ExtractionReviewProps> = ({ data, onConf
                       placeholder={isMissingMandatory ? 'Required' : '0.0'}
                       value={item.value}
                       onChange={(e) => handleValueChange(idx, e.target.value)}
-                      className={`w-full px-3 py-2 bg-surface-900 border rounded-lg text-sm text-white placeholder-surface-500 focus:outline-none focus:ring-1 transition-all font-mono ${
+                      className={`w-full px-3 py-2 bg-surface-900 border rounded-lg text-sm text-surface-900 dark:text-surface-100 placeholder-surface-500 focus:outline-none focus:ring-1 transition-all font-mono ${
                         isMissingMandatory
                           ? 'border-rose-500/50 focus:border-rose-400 focus:ring-rose-400 placeholder-rose-400/50'
                           : 'border-surface-700 focus:border-brand-500 focus:ring-brand-500'
@@ -395,15 +395,15 @@ export const ExtractionReview: React.FC<ExtractionReviewProps> = ({ data, onConf
                     onChange={(e) => handleUnitChange(idx, e.target.value)}
                     className="px-2.5 py-2 bg-surface-900 border border-surface-700 rounded-lg text-xs font-semibold text-surface-300 focus:outline-none focus:border-brand-500"
                   >
-                    <option value="kg" className="bg-surface-950 text-white">kg</option>
-                    <option value="%" className="bg-surface-950 text-white">%</option>
-                    <option value="lbs" className="bg-surface-950 text-white">lbs</option>
-                    <option value="kg/m²" className="bg-surface-950 text-white">kg/m²</option>
-                    <option value="kcal" className="bg-surface-950 text-white">kcal</option>
-                    <option value="level" className="bg-surface-950 text-white">level</option>
-                    <option value="score" className="bg-surface-950 text-white">score</option>
-                    <option value="ratio" className="bg-surface-950 text-white">ratio</option>
-                    <option value="cm" className="bg-surface-950 text-white">cm</option>
+                    <option value="kg" className="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100">kg</option>
+                    <option value="%" className="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100">%</option>
+                    <option value="lbs" className="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100">lbs</option>
+                    <option value="kg/m²" className="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100">kg/m²</option>
+                    <option value="kcal" className="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100">kcal</option>
+                    <option value="level" className="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100">level</option>
+                    <option value="score" className="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100">score</option>
+                    <option value="ratio" className="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100">ratio</option>
+                    <option value="cm" className="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100">cm</option>
                   </select>
 
                   <div className="hidden md:block w-20 text-right">
@@ -414,10 +414,10 @@ export const ExtractionReview: React.FC<ExtractionReviewProps> = ({ data, onConf
                     type="button"
                     onClick={() => handleRemove(idx)}
                     disabled={item.isMandatory}
-                    className={`p-1.5 rounded-lg transition-colors ${
+                    className={`p-1.5 rounded-lg border transition-colors ${
                       item.isMandatory
-                        ? 'text-surface-700 cursor-not-allowed'
-                        : 'text-surface-500 hover:text-rose-400 hover:bg-rose-500/10'
+                        ? 'border-transparent text-surface-700 cursor-not-allowed'
+                        : 'bg-red-500/15 border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-500/25 cursor-pointer'
                     }`}
                     title={item.isMandatory ? 'Required field cannot be removed' : 'Remove metric'}
                   >
@@ -446,12 +446,12 @@ export const ExtractionReview: React.FC<ExtractionReviewProps> = ({ data, onConf
         </div>
 
         {/* Actions */}
-        <div className="mt-8 pt-6 border-t border-surface-800 flex items-center justify-end gap-3">
+        <div className="mt-8 pt-6 border-t border-surface-200 dark:border-surface-800 flex items-center justify-end gap-3">
           <button
             type="button"
             onClick={onCancel}
             disabled={isSaving}
-            className="px-5 py-2.5 rounded-xl border border-surface-700 bg-surface-800 hover:bg-surface-700 text-surface-200 text-sm font-medium transition-all focus:outline-none"
+            className="px-5 py-2.5 rounded-xl border border-surface-700 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-200 text-sm font-medium transition-all focus:outline-none"
           >
             Cancel
           </button>
@@ -468,7 +468,7 @@ export const ExtractionReview: React.FC<ExtractionReviewProps> = ({ data, onConf
           >
             {isSaving ? (
               <>
-                <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
+                <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-surface-900 dark:text-surface-100" fill="none" viewBox="0 0 24 24">
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                 </svg>

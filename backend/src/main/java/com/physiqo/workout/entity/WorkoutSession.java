@@ -4,6 +4,7 @@ import com.physiqo.common.entity.AuditableEntity;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,6 +32,9 @@ public class WorkoutSession extends AuditableEntity {
     @Column(name = "day_id")
     private UUID dayId;
 
+    @Column(name = "session_name")
+    private String sessionName;
+
     @Column(name = "started_at", nullable = false)
     private Instant startedAt;
 
@@ -39,6 +43,9 @@ public class WorkoutSession extends AuditableEntity {
 
     @Column(name = "duration_minutes")
     private Integer durationMinutes;
+
+    @Column(name = "total_volume_kg")
+    private BigDecimal totalVolumeKg;
 
     private String notes;
     private Integer rating; // 1-5

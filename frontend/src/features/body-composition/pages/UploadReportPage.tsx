@@ -44,11 +44,11 @@ export const UploadReportPage: React.FC = () => {
           <ol role="list" className="flex items-center">
             <li className={`relative pr-8 sm:pr-20 ${step >= 1 ? 'text-brand-500' : 'text-surface-600'}`}>
               <div className="absolute inset-0 flex items-center" aria-hidden="true">
-                <div className={`h-0.5 w-full ${step >= 2 ? 'bg-brand-500' : 'bg-surface-800'}`}></div>
+                <div className={`h-0.5 w-full ${step >= 2 ? 'bg-brand-500' : 'bg-surface-100 dark:bg-surface-800'}`}></div>
               </div>
               <span className={`relative flex h-8 w-8 items-center justify-center rounded-full ${step >= 1 ? 'bg-brand-600 text-white' : 'bg-surface-900 border-2 border-surface-700 text-surface-400'} ring-8 ring-surface-950`}>
                 {step >= 2 ? (
-                  <svg className="h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor">
+                  <svg className="h-5 w-5 text-surface-900 dark:text-surface-100" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor">
                     <path fillRule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clipRule="evenodd" />
                   </svg>
                 ) : (

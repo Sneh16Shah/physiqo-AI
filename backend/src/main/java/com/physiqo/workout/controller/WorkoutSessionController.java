@@ -60,6 +60,15 @@ public class WorkoutSessionController {
         return ResponseEntity.ok(updated);
     }
 
+    @DeleteMapping("/{sessionId}/sets/{setId}")
+    public ResponseEntity<Void> deleteSet(
+            @CurrentUser UserPrincipal currentUser,
+            @PathVariable UUID sessionId,
+            @PathVariable UUID setId) {
+        sessionService.deleteSet(sessionId, setId, currentUser.getId());
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping
     public ResponseEntity<Page<WorkoutSession>> getSessions(
             @CurrentUser UserPrincipal currentUser,

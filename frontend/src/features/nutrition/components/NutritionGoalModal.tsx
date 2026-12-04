@@ -76,15 +76,15 @@ export const NutritionGoalModal: React.FC<Props> = ({
 
   return (
     <div className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-      <div className="bg-surface-900 border border-surface-800 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl">
-        <div className="p-5 border-b border-surface-800 flex justify-between items-center bg-surface-950/50">
+      <div className="bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl">
+        <div className="p-5 border-b border-surface-200 dark:border-surface-800 flex justify-between items-center bg-surface-50 dark:bg-surface-950/50">
           <div>
-            <h3 className="text-lg font-bold text-white">Daily Nutrition Goals</h3>
-            <p className="text-xs text-gray-400 mt-0.5">Customize your daily calories and macro targets</p>
+            <h3 className="text-lg font-bold text-surface-900 dark:text-surface-100">Daily Nutrition Goals</h3>
+            <p className="text-xs text-surface-500 dark:text-surface-400 mt-0.5">Customize your daily calories and macro targets</p>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-surface-800 transition-colors"
+            className="p-1.5 text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100 rounded-lg hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors"
           >
             ✕
           </button>
@@ -92,7 +92,7 @@ export const NutritionGoalModal: React.FC<Props> = ({
 
         <form onSubmit={handleSave} className="p-5 space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-gray-300 uppercase mb-1">
+            <label className="block text-xs font-semibold text-surface-600 dark:text-surface-300 uppercase mb-1">
               Target Calories (kcal)
             </label>
             <input
@@ -102,31 +102,31 @@ export const NutritionGoalModal: React.FC<Props> = ({
               max="10000"
               value={calories}
               onChange={(e) => setCalories(Number(e.target.value))}
-              className="w-full px-3 py-2 bg-surface-950 border border-surface-700 text-white rounded-xl text-sm focus:outline-none focus:border-brand-500 font-bold"
+              className="w-full px-3 py-2 bg-surface-50 dark:bg-surface-950 border border-surface-700 text-surface-900 dark:text-surface-100 rounded-xl text-sm focus:outline-none focus:border-brand-500 font-bold"
             />
           </div>
 
           <div>
-            <span className="text-[11px] text-gray-400 mb-1.5 block">Quick Macro Splits:</span>
+            <span className="text-[11px] text-surface-500 dark:text-surface-400 mb-1.5 block">Quick Macro Splits:</span>
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => handleApplyPreset('high-protein')}
-                className="flex-1 py-1 bg-surface-800 hover:bg-surface-700 text-blue-400 text-xs rounded-lg font-medium border border-surface-700"
+                className="flex-1 py-1 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-blue-400 text-xs rounded-lg font-medium border border-surface-700"
               >
                 High Protein
               </button>
               <button
                 type="button"
                 onClick={() => handleApplyPreset('balanced')}
-                className="flex-1 py-1 bg-surface-800 hover:bg-surface-700 text-emerald-400 text-xs rounded-lg font-medium border border-surface-700"
+                className="flex-1 py-1 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-emerald-400 text-xs rounded-lg font-medium border border-surface-700"
               >
                 Balanced
               </button>
               <button
                 type="button"
                 onClick={() => handleApplyPreset('keto')}
-                className="flex-1 py-1 bg-surface-800 hover:bg-surface-700 text-amber-400 text-xs rounded-lg font-medium border border-surface-700"
+                className="flex-1 py-1 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-amber-400 text-xs rounded-lg font-medium border border-surface-700"
               >
                 Low Carb
               </button>
@@ -144,7 +144,7 @@ export const NutritionGoalModal: React.FC<Props> = ({
                 min="0"
                 value={protein}
                 onChange={(e) => setProtein(Number(e.target.value))}
-                className="w-full px-3 py-2 bg-surface-950 border border-surface-700 text-white rounded-xl text-xs focus:outline-none"
+                className="w-full px-3 py-2 bg-surface-50 dark:bg-surface-950 border border-surface-700 text-surface-900 dark:text-surface-100 rounded-xl text-xs focus:outline-none"
               />
             </div>
             <div>
@@ -157,7 +157,7 @@ export const NutritionGoalModal: React.FC<Props> = ({
                 min="0"
                 value={carbs}
                 onChange={(e) => setCarbs(Number(e.target.value))}
-                className="w-full px-3 py-2 bg-surface-950 border border-surface-700 text-white rounded-xl text-xs focus:outline-none"
+                className="w-full px-3 py-2 bg-surface-50 dark:bg-surface-950 border border-surface-700 text-surface-900 dark:text-surface-100 rounded-xl text-xs focus:outline-none"
               />
             </div>
             <div>
@@ -170,14 +170,14 @@ export const NutritionGoalModal: React.FC<Props> = ({
                 min="0"
                 value={fat}
                 onChange={(e) => setFat(Number(e.target.value))}
-                className="w-full px-3 py-2 bg-surface-950 border border-surface-700 text-white rounded-xl text-xs focus:outline-none"
+                className="w-full px-3 py-2 bg-surface-50 dark:bg-surface-950 border border-surface-700 text-surface-900 dark:text-surface-100 rounded-xl text-xs focus:outline-none"
               />
             </div>
           </div>
 
-          <div className="p-3 bg-surface-950 rounded-xl border border-surface-800 text-[11px] text-gray-400 flex justify-between">
+          <div className="p-3 bg-surface-50 dark:bg-surface-950 rounded-xl border border-surface-200 dark:border-surface-800 text-[11px] text-surface-500 dark:text-surface-400 flex justify-between">
             <span>Macro sum:</span>
-            <span className="font-semibold text-white">
+            <span className="font-semibold text-surface-900 dark:text-surface-100">
               {protein * 4 + carbs * 4 + fat * 9} kcal total
             </span>
           </div>
@@ -186,7 +186,7 @@ export const NutritionGoalModal: React.FC<Props> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 bg-surface-800 hover:bg-surface-700 text-gray-300 text-xs font-semibold rounded-xl"
+              className="px-4 py-2 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-600 dark:text-surface-300 text-xs font-semibold rounded-xl"
             >
               Cancel
             </button>

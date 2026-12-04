@@ -28,7 +28,7 @@ const LoginPage: React.FC = () => {
     try {
       const response = await authApi.login(data);
       const resData = response.data;
-      
+
       const token = resData.accessToken || resData.token;
       const refreshToken = resData.refreshToken;
       const user = {
@@ -46,7 +46,7 @@ const LoginPage: React.FC = () => {
       navigate('/');
     } catch (error: any) {
       console.error('Login failed', error);
-      
+
       let errMsg = 'Invalid email or password. Please check your credentials.';
       const resData = error.response?.data;
 
@@ -62,24 +62,31 @@ const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-surface-950 p-4">
-      <div className="w-full max-w-md p-8 bg-surface-900 rounded-xl shadow-lg border border-surface-800">
-        <h2 className="text-3xl font-bold text-center mb-6 text-white">Login</h2>
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-surface-50 p-4 dark:bg-surface-950">
+      <div
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-brand-500/10 via-transparent to-transparent dark:from-brand-500/15"
+        aria-hidden
+      />
+      <div className="relative w-full max-w-md rounded-2xl border border-surface-200 bg-white p-8 shadow-sm dark:border-surface-800 dark:bg-surface-900 dark:shadow-xl">
+        <div className="mb-8 text-center">
+          <p className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-100">
+            Physiq<span className="text-brand-600 dark:text-brand-400">O</span>
+          </p>
+          <h1 className="mt-3 text-lg font-semibold text-surface-800 dark:text-surface-200">Welcome back</h1>
+          <p className="mt-1 text-sm text-surface-500 dark:text-surface-400">Sign in to continue training</p>
+        </div>
 
         {apiError && (
-          <div className="mb-5 p-4 bg-red-950/80 border border-red-500/50 rounded-xl text-red-200 text-sm flex items-start gap-3 animate-in fade-in slide-in-from-top-1">
-            <svg className="w-5 h-5 text-red-400 mt-0.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <div className="mb-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-500/50 dark:bg-red-950/80 dark:text-red-200">
+            <svg className="mt-0.5 h-5 w-5 shrink-0 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
             <div className="flex-1">
-              <p className="font-medium text-red-100 mb-0.5">Authentication Failed</p>
-              <p className="text-xs text-red-300/90">{apiError}</p>
+              <p className="mb-0.5 font-medium">Authentication failed</p>
+              <p className="text-xs opacity-90">{apiError}</p>
             </div>
-            <button
-              onClick={() => setApiError(null)}
-              className="text-red-400 hover:text-red-200 p-0.5"
-            >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <button type="button" onClick={() => setApiError(null)} className="p-0.5 text-red-500 hover:text-red-700 dark:hover:text-red-200">
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
             </button>
@@ -88,35 +95,34 @@ const LoginPage: React.FC = () => {
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1">Email</label>
+            <label className="mb-1 block text-sm font-medium text-surface-700 dark:text-surface-300">Email</label>
             <input
               type="email"
               {...register('email')}
-              className="w-full px-4 py-2 bg-surface-950 border border-surface-800 rounded-lg focus:ring-2 focus:ring-brand-500 text-white"
+              className="input-field"
               placeholder="you@example.com"
             />
-            {errors.email && <p className="text-red-500 text-xs mt-1">{errors.email.message}</p>}
+            {errors.email && <p className="mt-1 text-xs text-red-500">{errors.email.message}</p>}
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1">Password</label>
+            <label className="mb-1 block text-sm font-medium text-surface-700 dark:text-surface-300">Password</label>
             <input
               type="password"
               {...register('password')}
-              className="w-full px-4 py-2 bg-surface-950 border border-surface-800 rounded-lg focus:ring-2 focus:ring-brand-500 text-white"
+              className="input-field"
               placeholder="••••••••"
             />
-            {errors.password && <p className="text-red-500 text-xs mt-1">{errors.password.message}</p>}
+            {errors.password && <p className="mt-1 text-xs text-red-500">{errors.password.message}</p>}
           </div>
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="w-full py-2.5 px-4 bg-brand-600 hover:bg-brand-500 text-white rounded-lg font-semibold transition-all shadow-md hover:shadow-brand-500/20 disabled:opacity-50"
-          >
-            {isSubmitting ? 'Logging in...' : 'Sign In'}
+          <button type="submit" disabled={isSubmitting} className="btn-primary w-full">
+            {isSubmitting ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
-        <p className="mt-4 text-center text-sm text-gray-400">
-          Don't have an account? <Link to="/register" className="text-brand-500 hover:underline">Sign up</Link>
+        <p className="mt-5 text-center text-sm text-surface-500 dark:text-surface-400">
+          Don&apos;t have an account?{' '}
+          <Link to="/register" className="font-medium text-brand-700 hover:underline dark:text-brand-400">
+            Sign up
+          </Link>
         </p>
       </div>
     </div>

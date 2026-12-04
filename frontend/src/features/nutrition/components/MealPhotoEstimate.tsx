@@ -55,16 +55,16 @@ export const MealPhotoEstimate: React.FC<MealPhotoEstimateProps> = ({ isOpen, on
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-75 p-4">
-      <div className="bg-surface-900 rounded-xl max-w-lg w-full p-6 border border-surface-800 shadow-2xl overflow-y-auto max-h-[90vh]">
+      <div className="bg-surface-900 rounded-xl max-w-lg w-full p-6 border border-surface-200 dark:border-surface-800 shadow-2xl overflow-y-auto max-h-[90vh]">
         <div className="flex justify-between items-center mb-6">
-          <h2 className="text-xl font-bold text-white flex items-center">
+          <h2 className="text-xl font-bold text-surface-900 dark:text-surface-100 flex items-center">
             <svg className="w-5 h-5 mr-2 text-brand-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
             </svg>
             AI Meal Estimation
           </h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-white">
+          <button onClick={onClose} className="text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100">
             <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
             </svg>
@@ -75,14 +75,14 @@ export const MealPhotoEstimate: React.FC<MealPhotoEstimateProps> = ({ isOpen, on
           <div className="space-y-4">
             {!preview ? (
               <div 
-                className="border-2 border-dashed border-surface-700 rounded-xl p-8 text-center cursor-pointer hover:border-brand-500 transition-colors bg-surface-950"
+                className="border-2 border-dashed border-surface-700 rounded-xl p-8 text-center cursor-pointer hover:border-brand-500 transition-colors bg-surface-50 dark:bg-surface-950"
                 onClick={() => fileInputRef.current?.click()}
               >
-                <svg className="mx-auto h-12 w-12 text-gray-400 mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg className="mx-auto h-12 w-12 text-surface-500 dark:text-surface-400 mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                 </svg>
-                <p className="text-gray-300 font-medium">Click to upload meal photo</p>
-                <p className="text-sm text-gray-500 mt-1">JPG, PNG up to 5MB</p>
+                <p className="text-surface-600 dark:text-surface-300 font-medium">Click to upload meal photo</p>
+                <p className="text-sm text-surface-400 dark:text-surface-500 mt-1">JPG, PNG up to 5MB</p>
                 <input 
                   type="file" 
                   ref={fileInputRef} 
@@ -93,13 +93,13 @@ export const MealPhotoEstimate: React.FC<MealPhotoEstimateProps> = ({ isOpen, on
               </div>
             ) : (
               <div className="space-y-4">
-                <div className="relative rounded-xl overflow-hidden bg-surface-950 aspect-video flex items-center justify-center">
+                <div className="relative rounded-xl overflow-hidden bg-surface-50 dark:bg-surface-950 aspect-video flex items-center justify-center">
                   <img src={preview} alt="Meal preview" className="max-h-full max-w-full object-contain" />
                 </div>
                 <div className="flex space-x-3">
                   <button 
                     onClick={handleReset}
-                    className="flex-1 py-2 px-4 bg-surface-800 hover:bg-surface-700 text-white rounded-lg font-medium text-sm transition-colors"
+                    className="flex-1 py-2 px-4 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-900 dark:text-surface-100 rounded-lg font-medium text-sm transition-colors"
                   >
                     Choose Another
                   </button>
@@ -110,7 +110,7 @@ export const MealPhotoEstimate: React.FC<MealPhotoEstimateProps> = ({ isOpen, on
                   >
                     {loading ? (
                       <>
-                        <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-surface-900 dark:text-surface-100" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                           <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                           <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                         </svg>
@@ -133,34 +133,34 @@ export const MealPhotoEstimate: React.FC<MealPhotoEstimateProps> = ({ isOpen, on
             </div>
 
             <div>
-              <h3 className="text-lg font-medium text-white mb-3 border-b border-surface-800 pb-2">Estimated Items</h3>
+              <h3 className="text-lg font-medium text-surface-900 dark:text-surface-100 mb-3 border-b border-surface-200 dark:border-surface-800 pb-2">Estimated Items</h3>
               <ul className="space-y-2">
                 {estimate.items?.map((item: any, idx: number) => (
                   <li key={idx} className="flex justify-between text-sm">
-                    <span className="text-gray-300 capitalize">{item.name} <span className="text-gray-500">({item.portion})</span></span>
-                    <span className="text-white font-medium">{item.calories} kcal</span>
+                    <span className="text-surface-600 dark:text-surface-300 capitalize">{item.name} <span className="text-surface-400 dark:text-surface-500">({item.portion})</span></span>
+                    <span className="text-surface-900 dark:text-surface-100 font-medium">{item.calories} kcal</span>
                   </li>
                 ))}
               </ul>
             </div>
 
-            <div className="bg-surface-950 p-4 rounded-lg border border-surface-800">
-              <h3 className="text-sm font-medium text-gray-400 mb-2 uppercase tracking-wider">Total Macros</h3>
+            <div className="bg-surface-50 dark:bg-surface-950 p-4 rounded-lg border border-surface-200 dark:border-surface-800">
+              <h3 className="text-sm font-medium text-surface-500 dark:text-surface-400 mb-2 uppercase tracking-wider">Total Macros</h3>
               <div className="grid grid-cols-4 gap-4 text-center">
                 <div>
-                  <div className="text-xs text-gray-500 mb-1">Calories</div>
-                  <div className="font-bold text-white">{estimate.totalCalories}</div>
+                  <div className="text-xs text-surface-400 dark:text-surface-500 mb-1">Calories</div>
+                  <div className="font-bold text-surface-900 dark:text-surface-100">{estimate.totalCalories}</div>
                 </div>
                 <div>
-                  <div className="text-xs text-gray-500 mb-1">Protein</div>
+                  <div className="text-xs text-surface-400 dark:text-surface-500 mb-1">Protein</div>
                   <div className="font-bold text-blue-400">{estimate.macros?.protein}g</div>
                 </div>
                 <div>
-                  <div className="text-xs text-gray-500 mb-1">Carbs</div>
+                  <div className="text-xs text-surface-400 dark:text-surface-500 mb-1">Carbs</div>
                   <div className="font-bold text-green-400">{estimate.macros?.carbs}g</div>
                 </div>
                 <div>
-                  <div className="text-xs text-gray-500 mb-1">Fat</div>
+                  <div className="text-xs text-surface-400 dark:text-surface-500 mb-1">Fat</div>
                   <div className="font-bold text-yellow-400">{estimate.macros?.fat}g</div>
                 </div>
               </div>
@@ -169,7 +169,7 @@ export const MealPhotoEstimate: React.FC<MealPhotoEstimateProps> = ({ isOpen, on
             <div className="flex space-x-3 mt-6">
               <button 
                 onClick={handleReset}
-                className="flex-1 py-2 px-4 bg-surface-800 hover:bg-surface-700 text-white rounded-lg font-medium text-sm transition-colors"
+                className="flex-1 py-2 px-4 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-900 dark:text-surface-100 rounded-lg font-medium text-sm transition-colors"
               >
                 Retake
               </button>

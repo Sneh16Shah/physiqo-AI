@@ -14,6 +14,8 @@ export const workoutApi = {
   updateWorkoutSession: async (id: string, data: any) => apiClient.put(`/workout-sessions/${id}`, data),
   logExerciseSet: async (sessionId: string, data: any) => apiClient.post(`/workout-sessions/${sessionId}/sets`, data),
   updateExerciseSet: async (sessionId: string, setId: string, data: any) => apiClient.put(`/workout-sessions/${sessionId}/sets/${setId}`, data),
-  getWorkoutSessions: async () => apiClient.get('/workout-sessions'),
+  deleteExerciseSet: async (sessionId: string, setId: string) => apiClient.delete(`/workout-sessions/${sessionId}/sets/${setId}`),
+  getWorkoutSessions: async (params?: any) =>
+    apiClient.get('/workout-sessions', { params: { sort: 'startedAt,desc', ...params } }),
   deleteSession: async (id: string) => apiClient.delete(`/workout-sessions/${id}`),
 };

@@ -1,26 +1,91 @@
 import React, { useState, useEffect } from 'react';
 import { workoutApi } from '../../../api/workout.api';
+import { toast } from '../../../stores/toastStore';
+import { downloadWorkoutSummaryPdf } from '../../../utils/workoutPdfReport';
+
+export interface SessionSetItem {
+  id: string;
+  exercise?: {
+    id?: string;
+    name: string;
+  };
+  setNumber: number;
+  setType?: string;
+  weightKg?: number;
+  reps?: number;
+  completed: boolean;
+  notes?: string;
+  isNew?: boolean;
+}
 
 export interface CompletedSession {
   id: string;
   sessionName?: string;
   startedAt?: string;
+  completedAt?: string;
   endedAt?: string;
   durationMinutes?: number;
   totalVolumeKg?: number;
   notes?: string;
+  rating?: number | null;
+  sets?: SessionSetItem[];
 }
+
+interface ExerciseOption {
+  id: string;
+  name: string;
+}
+
+const toLocalDateTimeInput = (isoString?: string): string => {
+  const date = isoString ? new Date(isoString) : new Date();
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  const year = date.getFullYear();
+  const month = pad(date.getMonth() + 1);
+  const day = pad(date.getDate());
+  const hours = pad(date.getHours());
+  const minutes = pad(date.getMinutes());
+  return `${year}-${month}-${day}T${hours}:${minutes}`;
+};
+
+const computeSetsVolume = (sets?: SessionSetItem[]): number => {
+  if (!sets || sets.length === 0) return 0;
+  return sets.reduce((sum, s) => {
+    if (!s.completed) return sum;
+    const weight = Number(s.weightKg) || 0;
+    const reps = Number(s.reps) || 0;
+    return sum + weight * reps;
+  }, 0);
+};
 
 export const WorkoutHistoryTab: React.FC = () => {
   const [sessions, setSessions] = useState<CompletedSession[]>([]);
+  const [exerciseOptions, setExerciseOptions] = useState<ExerciseOption[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [exportingPdf, setExportingPdf] = useState<boolean>(false);
+
+  // Edit modal state
+  const [editingSession, setEditingSession] = useState<CompletedSession | null>(null);
+  const [editSessionName, setEditSessionName] = useState<string>('');
+  const [editStartedAt, setEditStartedAt] = useState<string>('');
+  const [editDurationMinutes, setEditDurationMinutes] = useState<string>('');
+  const [editTotalVolumeKg, setEditTotalVolumeKg] = useState<string>('');
+  const [editRating, setEditRating] = useState<number>(0);
+  const [editNotes, setEditNotes] = useState<string>('');
+  const [editSets, setEditSets] = useState<SessionSetItem[]>([]);
+  const [removedSetIds, setRemovedSetIds] = useState<string[]>([]);
+  const [newSetExerciseName, setNewSetExerciseName] = useState<string>('');
+  const [newSetWeightKg, setNewSetWeightKg] = useState<string>('50');
+  const [newSetReps, setNewSetReps] = useState<string>('10');
+  const [editError, setEditError] = useState<string | null>(null);
+  const [savingEdit, setSavingEdit] = useState<boolean>(false);
 
   const fetchHistory = async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await workoutApi.getWorkoutSessions();
+      const res = await workoutApi.getWorkoutSessions({ size: 100 });
       const items = res.data.content || res.data || [];
       setSessions(items);
     } catch (err: any) {
@@ -33,28 +98,285 @@ export const WorkoutHistoryTab: React.FC = () => {
 
   useEffect(() => {
     fetchHistory();
+    workoutApi
+      .getExercises({ size: 200 })
+      .then((res) => {
+        const list = res.data?.content || res.data || [];
+        setExerciseOptions(list);
+      })
+      .catch((err) => console.warn('Could not preload exercises list:', err));
   }, []);
+
+  const handleExportAllPdf = async () => {
+    setExportingPdf(true);
+    try {
+      const plansRes = await workoutApi.getWorkoutPlans();
+      const plans = plansRes.data?.content || plansRes.data || [];
+      downloadWorkoutSummaryPdf({ sessions, plans });
+      toast.success('Summary exercise PDF report downloaded.', 'PDF Exported');
+    } catch (err) {
+      console.error('Failed to export workout PDF:', err);
+      downloadWorkoutSummaryPdf({ sessions });
+      toast.success('Summary exercise PDF report downloaded.', 'PDF Exported');
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  const handleExportSingleSessionPdf = (sess: CompletedSession) => {
+    const datePart = sess.startedAt ? new Date(sess.startedAt).toISOString().split('T')[0] : 'session';
+    downloadWorkoutSummaryPdf(
+      { sessions: [sess] },
+      `physiqo-workout-${datePart}.pdf`
+    );
+    toast.success('Workout session PDF downloaded.', 'PDF Exported');
+  };
+
+  const handleOpenEditModal = (sess: CompletedSession) => {
+    const fallbackVolume = computeSetsVolume(sess.sets);
+    const effectiveVolume =
+      sess.totalVolumeKg != null && Number(sess.totalVolumeKg) > 0
+        ? Number(sess.totalVolumeKg)
+        : fallbackVolume > 0
+          ? Math.round(fallbackVolume)
+          : null;
+
+    setEditingSession(sess);
+    setEditSessionName(sess.sessionName || 'Workout Session');
+    setEditStartedAt(toLocalDateTimeInput(sess.startedAt));
+    setEditDurationMinutes(sess.durationMinutes != null ? String(sess.durationMinutes) : '0');
+    setEditTotalVolumeKg(effectiveVolume != null ? String(effectiveVolume) : '');
+    setEditRating(sess.rating ?? 0);
+    setEditNotes(sess.notes || '');
+    setEditSets(sess.sets ? sess.sets.map((s) => ({ ...s })) : []);
+    setRemovedSetIds([]);
+    setNewSetExerciseName(exerciseOptions[0]?.name || 'Barbell Bench Press');
+    setNewSetWeightKg('50');
+    setNewSetReps('10');
+    setEditError(null);
+  };
+
+  const handleCloseEditModal = () => {
+    if (savingEdit) return;
+    setEditingSession(null);
+    setEditError(null);
+  };
+
+  const handleEditSetChange = (
+    setId: string,
+    field: 'exerciseName' | 'weightKg' | 'reps' | 'completed',
+    value: string | boolean
+  ) => {
+    setEditSets((prev) => {
+      const updated = prev.map((s) => {
+        if (s.id !== setId) return s;
+        if (field === 'completed') {
+          return { ...s, completed: Boolean(value) };
+        }
+        if (field === 'exerciseName') {
+          const nameVal = String(value);
+          const matchedOption = exerciseOptions.find(
+            (o) => o.name.toLowerCase() === nameVal.trim().toLowerCase()
+          );
+          return {
+            ...s,
+            exercise: matchedOption
+              ? { id: matchedOption.id, name: matchedOption.name }
+              : { name: nameVal },
+          };
+        }
+        const parsed = value === '' ? 0 : Number(value);
+        return { ...s, [field]: Number.isNaN(parsed) ? 0 : parsed };
+      });
+      const recomputed = Math.round(computeSetsVolume(updated));
+      setEditTotalVolumeKg(recomputed > 0 ? String(recomputed) : '');
+      return updated;
+    });
+  };
+
+  const handleAddSetInModal = () => {
+    const trimmedEx = newSetExerciseName.trim();
+    if (!trimmedEx) {
+      setEditError('Please choose or type an exercise name before adding a set.');
+      return;
+    }
+    setEditError(null);
+
+    const matchedOption = exerciseOptions.find(
+      (o) => o.name.toLowerCase() === trimmedEx.toLowerCase()
+    );
+    const sameExerciseCount = editSets.filter(
+      (s) => (s.exercise?.name || '').toLowerCase() === trimmedEx.toLowerCase()
+    ).length;
+
+    const w = Number(newSetWeightKg);
+    const r = Number(newSetReps);
+
+    const newItem: SessionSetItem = {
+      id: `new-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      exercise: matchedOption ? { id: matchedOption.id, name: matchedOption.name } : { name: trimmedEx },
+      setNumber: sameExerciseCount + 1,
+      setType: 'WORKING',
+      weightKg: Number.isNaN(w) ? 0 : Math.max(0, w),
+      reps: Number.isNaN(r) ? 0 : Math.max(0, Math.round(r)),
+      completed: true,
+      isNew: true,
+    };
+
+    setEditSets((prev) => {
+      const next = [...prev, newItem];
+      const recomputed = Math.round(computeSetsVolume(next));
+      setEditTotalVolumeKg(recomputed > 0 ? String(recomputed) : '');
+      return next;
+    });
+  };
+
+  const handleRemoveSetInModal = (setItem: SessionSetItem) => {
+    if (!setItem.isNew) {
+      setRemovedSetIds((prev) => [...prev, setItem.id]);
+    }
+    setEditSets((prev) => {
+      const next = prev.filter((s) => s.id !== setItem.id);
+      const recomputed = Math.round(computeSetsVolume(next));
+      setEditTotalVolumeKg(recomputed > 0 ? String(recomputed) : '');
+      return next;
+    });
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSession) return;
+
+    const trimmedName = editSessionName.trim();
+    if (!trimmedName) {
+      setEditError('Session name is required.');
+      return;
+    }
+
+    const parsedDuration = editDurationMinutes.trim() === '' ? 0 : Number(editDurationMinutes);
+    if (Number.isNaN(parsedDuration) || parsedDuration < 0) {
+      setEditError('Duration must be 0 or greater.');
+      return;
+    }
+
+    let parsedVolume = -1;
+    if (editTotalVolumeKg.trim() !== '') {
+      const vol = Number(editTotalVolumeKg);
+      if (Number.isNaN(vol) || vol < 0) {
+        setEditError('Total volume must be 0 or greater.');
+        return;
+      }
+      parsedVolume = vol;
+    }
+
+    let startedAtIso = editingSession.startedAt;
+    if (editStartedAt) {
+      const parsedDate = new Date(editStartedAt);
+      if (Number.isNaN(parsedDate.getTime())) {
+        setEditError('Please enter a valid date and time.');
+        return;
+      }
+      startedAtIso = parsedDate.toISOString();
+    }
+
+    setSavingEdit(true);
+    setEditError(null);
+
+    try {
+      if (removedSetIds.length > 0) {
+        await Promise.all(
+          removedSetIds.map((setId) => workoutApi.deleteExerciseSet(editingSession.id, setId))
+        );
+      }
+
+      const existingSets = editSets.filter((s) => !s.isNew);
+      if (existingSets.length > 0) {
+        await Promise.all(
+          existingSets.map((s) =>
+            workoutApi.updateExerciseSet(editingSession.id, s.id, {
+              exercise: s.exercise?.id
+                ? { id: s.exercise.id }
+                : { name: s.exercise?.name?.trim() || 'Exercise' },
+              weightKg: s.weightKg ?? 0,
+              reps: s.reps ?? 0,
+              completed: s.completed,
+            })
+          )
+        );
+      }
+
+      const newSets = editSets.filter((s) => s.isNew);
+      for (const s of newSets) {
+        await workoutApi.logExerciseSet(editingSession.id, {
+          exercise: s.exercise?.id ? { id: s.exercise.id } : { name: s.exercise?.name || 'Exercise' },
+          setNumber: s.setNumber,
+          setType: s.setType || 'WORKING',
+          weightKg: s.weightKg ?? 0,
+          reps: s.reps ?? 0,
+          completed: s.completed,
+        });
+      }
+
+      await workoutApi.updateWorkoutSession(editingSession.id, {
+        sessionName: trimmedName,
+        startedAt: startedAtIso,
+        durationMinutes: Math.round(parsedDuration),
+        totalVolumeKg: parsedVolume,
+        rating: editRating,
+        notes: editNotes.trim(),
+      });
+
+      toast.success('Workout session updated.', 'Session Saved');
+      setEditingSession(null);
+      await fetchHistory();
+    } catch (err: any) {
+      console.error('Failed to update workout session:', err);
+      const msg = err?.response?.data?.message || 'Failed to save workout session changes.';
+      setEditError(msg);
+      toast.error(msg, 'Update Failed');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   const handleDeleteSession = async (id: string) => {
     if (!confirm('Are you sure you want to delete this completed workout session record?')) return;
     try {
       await workoutApi.deleteSession(id);
+      toast.success('Workout session removed.', 'Deleted');
       fetchHistory();
     } catch (err: any) {
       console.error('Failed to delete session:', err);
-      alert('Failed to delete workout session record.');
+      toast.error('Failed to delete workout session record.');
     }
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center border-b border-surface-800 pb-4">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-surface-200 dark:border-surface-800 pb-4">
         <div>
-          <h3 className="text-lg font-bold text-white">Workout Session History</h3>
-          <p className="text-xs text-gray-400 mt-0.5">
+          <h3 className="text-lg font-bold text-surface-900 dark:text-surface-100">Workout Session History</h3>
+          <p className="text-xs text-surface-500 dark:text-surface-400 mt-0.5">
             Review completed training sessions, duration, and total volume metrics
           </p>
         </div>
+
+        <button
+          type="button"
+          onClick={handleExportAllPdf}
+          disabled={exportingPdf || loading}
+          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-brand-600/15 border border-brand-500/40 text-brand-700 dark:text-brand-300 hover:bg-brand-600/25 text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
+          title="Download structured PDF summary of all workout sessions for AI analysis"
+        >
+          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+            />
+          </svg>
+          <span>{exportingPdf ? 'Generating...' : 'Download Summary PDF'}</span>
+        </button>
       </div>
 
       {error && (
@@ -66,13 +388,13 @@ export const WorkoutHistoryTab: React.FC = () => {
       {loading ? (
         <div className="py-16 text-center space-y-3">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-500 mx-auto"></div>
-          <p className="text-xs text-gray-400">Loading workout history...</p>
+          <p className="text-xs text-surface-500 dark:text-surface-400">Loading workout history...</p>
         </div>
       ) : sessions.length === 0 ? (
-        <div className="py-16 text-center space-y-3 bg-surface-950 rounded-2xl border border-surface-800">
+        <div className="py-16 text-center space-y-3 bg-surface-50 dark:bg-surface-950 rounded-2xl border border-surface-200 dark:border-surface-800">
           <span className="text-3xl">📜</span>
-          <p className="text-sm font-medium text-gray-300">No workout history logged yet</p>
-          <p className="text-xs text-gray-500 max-w-sm mx-auto">
+          <p className="text-sm font-medium text-surface-600 dark:text-surface-300">No workout history logged yet</p>
+          <p className="text-xs text-surface-400 dark:text-surface-500 max-w-sm mx-auto">
             Complete your active workout sessions to build up your training history timeline.
           </p>
         </div>
@@ -88,51 +410,425 @@ export const WorkoutHistoryTab: React.FC = () => {
                 })
               : 'Recorded Session';
 
+            const setsVol = computeSetsVolume(sess.sets);
+            const displayVolume =
+              sess.totalVolumeKg != null && Number(sess.totalVolumeKg) > 0
+                ? Number(sess.totalVolumeKg)
+                : setsVol;
+
             return (
               <div
                 key={sess.id}
-                className="bg-surface-950 p-5 rounded-2xl border border-surface-800 hover:border-surface-700 transition-all flex flex-col md:flex-row justify-between items-start md:items-center gap-4 shadow-lg group"
+                className="bg-surface-50 dark:bg-surface-950 p-5 rounded-2xl border border-surface-200 dark:border-surface-800 hover:border-surface-700 transition-all flex flex-col md:flex-row justify-between items-start md:items-center gap-4 shadow-lg group"
               >
                 <div className="space-y-1">
-                  <div className="flex items-center gap-3">
-                    <h4 className="text-base font-bold text-white group-hover:text-brand-400 transition-colors">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <h4 className="text-base font-bold text-surface-900 dark:text-surface-100 group-hover:text-brand-400 transition-colors">
                       {sess.sessionName || 'Workout Session'}
                     </h4>
-                    <span className="text-xs text-gray-400 font-mono">{dateStr}</span>
+                    <span className="text-xs text-surface-500 dark:text-surface-400 font-mono">{dateStr}</span>
+                    {sess.sets && sess.sets.length > 0 && (
+                      <span className="px-2 py-0.5 rounded-md bg-brand-500/15 text-brand-700 dark:text-brand-300 text-[11px] font-semibold border border-brand-500/25">
+                        {sess.sets.length} set{sess.sets.length > 1 ? 's' : ''}
+                      </span>
+                    )}
+                    {sess.rating != null && sess.rating > 0 && (
+                      <span
+                        className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[11px] font-semibold border border-amber-500/20"
+                        title={`Rated ${sess.rating} out of 5`}
+                      >
+                        ★ {sess.rating}/5
+                      </span>
+                    )}
                   </div>
-                  {sess.notes && <p className="text-xs text-gray-400">{sess.notes}</p>}
+                  {sess.notes && <p className="text-xs text-surface-500 dark:text-surface-400">{sess.notes}</p>}
                 </div>
 
-                <div className="flex items-center gap-4 w-full md:w-auto justify-between md:justify-end border-t md:border-t-0 border-surface-800 pt-3 md:pt-0">
+                <div className="flex flex-wrap items-center gap-4 w-full md:w-auto justify-between md:justify-end border-t md:border-t-0 border-surface-200 dark:border-surface-800 pt-3 md:pt-0">
                   <div className="text-right">
-                    <span className="text-[10px] text-gray-400 uppercase tracking-wider block">
+                    <span className="text-[10px] text-surface-500 dark:text-surface-400 uppercase tracking-wider block">
                       Duration
                     </span>
-                    <span className="text-sm font-bold text-white font-mono">
-                      {sess.durationMinutes || 0} mins
+                    <span className="text-sm font-bold text-surface-900 dark:text-surface-100 font-mono">
+                      {sess.durationMinutes ?? 0} mins
                     </span>
                   </div>
 
                   <div className="text-right">
-                    <span className="text-[10px] text-gray-400 uppercase tracking-wider block">
+                    <span className="text-[10px] text-surface-500 dark:text-surface-400 uppercase tracking-wider block">
                       Total Volume
                     </span>
-                    <span className="text-sm font-bold text-emerald-400 font-mono">
-                      {sess.totalVolumeKg ? `${sess.totalVolumeKg.toLocaleString()} kg` : 'N/A'}
+                    <span className="text-sm font-bold text-emerald-500 dark:text-emerald-400 font-mono">
+                      {displayVolume > 0 ? `${Math.round(displayVolume).toLocaleString()} kg` : 'N/A'}
                     </span>
                   </div>
 
-                  <button
-                    onClick={() => handleDeleteSession(sess.id)}
-                    className="text-gray-500 hover:text-red-400 text-xs p-1.5 ml-2"
-                    title="Delete session record"
-                  >
-                    🗑
-                  </button>
+                  <div className="flex items-center gap-1.5 ml-2">
+                    <button
+                      type="button"
+                      onClick={() => handleExportSingleSessionPdf(sess)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-brand-500/15 border border-brand-500/40 text-brand-700 dark:text-brand-300 hover:bg-brand-500/25 text-xs font-semibold transition-all cursor-pointer"
+                      title="Download PDF report for this session"
+                    >
+                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+                        />
+                      </svg>
+                      <span>PDF</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditModal(sess)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-yellow-500/15 border border-yellow-500/40 text-yellow-600 dark:text-yellow-400 hover:bg-yellow-500/25 text-xs font-semibold transition-all cursor-pointer"
+                      title="Edit session record"
+                    >
+                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10"
+                        />
+                      </svg>
+                      <span>Edit</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSession(sess.id)}
+                      className="inline-flex items-center justify-center p-1.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-500/25 transition-all cursor-pointer"
+                      title="Delete session record"
+                      aria-label="Delete session record"
+                    >
+                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"
+                        />
+                      </svg>
+                    </button>
+                  </div>
                 </div>
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Edit Workout Session Modal */}
+      {editingSession && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={handleCloseEditModal}
+        >
+          <div
+            className="bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-between items-center border-b border-surface-200 dark:border-surface-800 pb-4">
+              <div>
+                <h3 className="text-xl font-bold text-surface-900 dark:text-surface-100">Edit Workout Session</h3>
+                <p className="text-xs text-surface-500 dark:text-surface-400 mt-0.5">
+                  Update session title, timing, sets & reps, volume, rating, or notes
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleCloseEditModal}
+                disabled={savingEdit}
+                className="text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100 p-1 rounded-lg hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer"
+                aria-label="Close modal"
+              >
+                ✕
+              </button>
+            </div>
+
+            {editError && (
+              <div className="bg-red-500/10 border border-red-500/30 text-red-500 dark:text-red-400 p-3 rounded-xl text-xs">
+                {editError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveEdit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-surface-600 dark:text-surface-300 uppercase tracking-wider mb-1.5">
+                  Session Name (Type of Workout)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editSessionName}
+                  onChange={(e) => setEditSessionName(e.target.value)}
+                  placeholder="e.g. Push Day, Pull Day, Full Body Strength"
+                  className="w-full bg-surface-50 dark:bg-surface-950 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-surface-600 dark:text-surface-300 uppercase tracking-wider mb-1.5">
+                  Day & Date
+                </label>
+                <input
+                  type="datetime-local"
+                  value={editStartedAt}
+                  onChange={(e) => setEditStartedAt(e.target.value)}
+                  className="w-full bg-surface-50 dark:bg-surface-950 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500 [color-scheme:light] dark:[color-scheme:dark]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-surface-600 dark:text-surface-300 uppercase tracking-wider mb-1.5">
+                    Duration (mins)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={editDurationMinutes}
+                    onChange={(e) => setEditDurationMinutes(e.target.value)}
+                    className="w-full bg-surface-50 dark:bg-surface-950 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-sm font-mono rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-surface-600 dark:text-surface-300 uppercase tracking-wider mb-1.5">
+                    Total Volume (kg)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="Optional (N/A)"
+                    value={editTotalVolumeKg}
+                    onChange={(e) => setEditTotalVolumeKg(e.target.value)}
+                    className="w-full bg-surface-50 dark:bg-surface-950 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-sm font-mono rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-semibold text-surface-600 dark:text-surface-300 uppercase tracking-wider">
+                    Session Rating
+                  </label>
+                  {editRating > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setEditRating(0)}
+                      className="text-[11px] text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setEditRating(editRating === star ? 0 : star)}
+                      className={`px-2.5 py-1.5 rounded-lg border text-sm transition-all cursor-pointer ${
+                        star <= editRating
+                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-500 dark:text-amber-400'
+                          : 'bg-surface-50 dark:bg-surface-950 border-surface-200 dark:border-surface-800 text-surface-400 hover:text-amber-400'
+                      }`}
+                      title={`Rate ${star} star${star > 1 ? 's' : ''}`}
+                    >
+                      ★
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-surface-600 dark:text-surface-300 uppercase tracking-wider mb-1.5">
+                  Notes
+                </label>
+                <textarea
+                  rows={2}
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  placeholder="How did the workout feel? Any PRs or adjustments..."
+                  className="w-full bg-surface-50 dark:bg-surface-950 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500"
+                />
+              </div>
+
+              {/* Exercise Sets & Reps Editor */}
+              <div className="space-y-2.5 pt-2 border-t border-surface-200 dark:border-surface-800">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-surface-600 dark:text-surface-300 uppercase tracking-wider">
+                    Exercise Sets & Reps
+                  </label>
+                  <span className="text-[11px] text-surface-400">
+                    Pick from library or type any exercise name
+                  </span>
+                </div>
+
+                {editSets.length > 0 && (
+                  <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                    <div className="grid grid-cols-12 gap-2 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-surface-400">
+                      <div className="col-span-5">Exercise</div>
+                      <div className="col-span-2 text-center">kg</div>
+                      <div className="col-span-2 text-center">Reps</div>
+                      <div className="col-span-3 text-right">Status / Del</div>
+                    </div>
+                    {editSets.map((s) => (
+                      <div
+                        key={s.id}
+                        className="grid grid-cols-12 gap-2 items-center bg-surface-50 dark:bg-surface-950 p-2 rounded-xl border border-surface-200 dark:border-surface-800 text-xs"
+                      >
+                        <div className="col-span-5 space-y-0.5">
+                          <input
+                            type="text"
+                            list="workout-history-exercises"
+                            value={s.exercise?.name || ''}
+                            onChange={(e) => handleEditSetChange(s.id, 'exerciseName', e.target.value)}
+                            placeholder="Exercise name"
+                            className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-2 py-1 text-xs font-semibold text-surface-900 dark:text-surface-100 focus:outline-none focus:border-brand-500"
+                          />
+                          <span className="text-[10px] text-surface-500 font-mono block pl-1">Set {s.setNumber}</span>
+                        </div>
+                        <div className="col-span-2">
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0"
+                            value={s.weightKg ?? 0}
+                            onChange={(e) => handleEditSetChange(s.id, 'weightKg', e.target.value)}
+                            className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1.5 py-1 text-center font-mono text-surface-900 dark:text-surface-100"
+                            aria-label="Weight (kg)"
+                            title="Weight (kg)"
+                          />
+                        </div>
+                        <div className="col-span-2">
+                          <input
+                            type="number"
+                            min="0"
+                            value={s.reps ?? 0}
+                            onChange={(e) => handleEditSetChange(s.id, 'reps', e.target.value)}
+                            className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1.5 py-1 text-center font-mono text-surface-900 dark:text-surface-100"
+                            aria-label="Reps"
+                            title="Reps"
+                          />
+                        </div>
+                        <div className="col-span-3 flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleEditSetChange(s.id, 'completed', !s.completed)}
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs transition-all cursor-pointer ${
+                              s.completed
+                                ? 'bg-emerald-500 text-white'
+                                : 'bg-surface-200 dark:bg-surface-800 text-surface-500'
+                            }`}
+                            title={s.completed ? 'Completed' : 'Not completed'}
+                          >
+                            ✓
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveSetInModal(s)}
+                            className="w-7 h-7 rounded-lg bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-500/25 flex items-center justify-center text-xs font-bold transition-all cursor-pointer"
+                            title="Remove set"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Quick Add Set row */}
+                <div className="space-y-1.5 bg-surface-100/70 dark:bg-surface-950/70 p-2.5 rounded-xl border border-dashed border-surface-300 dark:border-surface-700 text-xs">
+                  <div className="grid grid-cols-12 gap-2 px-0.5 text-[10px] font-semibold uppercase tracking-wider text-surface-400">
+                    <div className="col-span-5">Add Exercise</div>
+                    <div className="col-span-2 text-center">kg</div>
+                    <div className="col-span-2 text-center">Reps</div>
+                    <div className="col-span-3"></div>
+                  </div>
+                  <div className="grid grid-cols-12 gap-2 items-center">
+                    <div className="col-span-5">
+                      <input
+                        type="text"
+                        list="workout-history-exercises"
+                        value={newSetExerciseName}
+                        onChange={(e) => setNewSetExerciseName(e.target.value)}
+                        placeholder="Exercise name"
+                        className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-2.5 py-1.5 text-xs text-surface-900 dark:text-surface-100 focus:outline-none focus:border-brand-500"
+                      />
+                      <datalist id="workout-history-exercises">
+                        {exerciseOptions.map((ex) => (
+                          <option key={ex.id} value={ex.name} />
+                        ))}
+                      </datalist>
+                    </div>
+                    <div className="col-span-2">
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        value={newSetWeightKg}
+                        onChange={(e) => setNewSetWeightKg(e.target.value)}
+                        placeholder="kg"
+                        className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-2 py-1.5 text-center font-mono text-surface-900 dark:text-surface-100"
+                        title="Weight (kg)"
+                      />
+                    </div>
+                    <div className="col-span-2">
+                      <input
+                        type="number"
+                        min="0"
+                        value={newSetReps}
+                        onChange={(e) => setNewSetReps(e.target.value)}
+                        placeholder="reps"
+                        className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-2 py-1.5 text-center font-mono text-surface-900 dark:text-surface-100"
+                        title="Reps"
+                      />
+                    </div>
+                    <div className="col-span-3 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={handleAddSetInModal}
+                        className="w-full py-1.5 px-2 rounded-lg bg-brand-600 hover:bg-brand-500 text-white font-semibold text-xs transition-all cursor-pointer"
+                      >
+                        + Add Set
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-3 border-t border-surface-200 dark:border-surface-800">
+                <button
+                  type="button"
+                  onClick={handleCloseEditModal}
+                  disabled={savingEdit}
+                  className="px-4 py-2 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-600 dark:text-surface-300 text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="px-5 py-2 bg-brand-600 hover:bg-brand-500 text-white text-sm font-semibold rounded-lg shadow-lg shadow-brand-600/20 transition-all flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+                >
+                  {savingEdit ? (
+                    <>
+                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+                      Saving...
+                    </>
+                  ) : (
+                    'Save Changes'
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

@@ -239,18 +239,18 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
         <button
           onClick={onClose}
           aria-label="Close modal"
-          className="absolute top-3.5 right-3.5 z-20 w-9 h-9 text-gray-400 hover:text-white bg-surface-800/90 hover:bg-surface-700 rounded-full border border-surface-600 transition-all flex items-center justify-center font-bold text-base shadow-lg cursor-pointer"
+          className="absolute top-3.5 right-3.5 z-20 w-9 h-9 text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100 bg-surface-100 dark:bg-surface-800/90 hover:bg-surface-200 dark:hover:bg-surface-700 rounded-full border border-surface-600 transition-all flex items-center justify-center font-bold text-base shadow-lg cursor-pointer"
         >
           ✕
         </button>
 
         {/* Header */}
-        <div className="flex justify-between items-center px-5 py-4 pr-14 border-b border-surface-800 bg-surface-900 shrink-0">
+        <div className="flex justify-between items-center px-5 py-4 pr-14 border-b border-surface-200 dark:border-surface-800 bg-surface-900 shrink-0">
           <div>
-            <h3 className="text-xl font-bold text-white">
+            <h3 className="text-xl font-bold text-surface-900 dark:text-surface-100">
               {initialData?.id ? 'Edit Tape Measurement' : 'Log Tape Measurement'}
             </h3>
-            <p className="text-xs text-gray-400 mt-0.5">
+            <p className="text-xs text-surface-500 dark:text-surface-400 mt-0.5">
               Record circumference measurements across all 11 body parts
             </p>
           </div>
@@ -267,7 +267,7 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-gray-300 uppercase tracking-wider mb-1.5">
+                <label className="block text-xs font-semibold text-surface-600 dark:text-surface-300 uppercase tracking-wider mb-1.5">
                   Measurement Date
                 </label>
                 <input
@@ -275,11 +275,11 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
                   required
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
-                  className="w-full bg-surface-950 border border-surface-700 text-white text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500"
+                  className="w-full bg-surface-50 dark:bg-surface-950 border border-surface-700 text-surface-900 dark:text-surface-100 text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-gray-300 uppercase tracking-wider mb-1.5">
+                <label className="block text-xs font-semibold text-surface-600 dark:text-surface-300 uppercase tracking-wider mb-1.5">
                   Weight (kg, optional)
                 </label>
                 <input
@@ -288,7 +288,7 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
                   placeholder="e.g. 72.5"
                   value={weightKg}
                   onChange={(e) => setWeightKg(e.target.value)}
-                  className="w-full bg-surface-950 border border-surface-700 text-white text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500 font-mono"
+                  className="w-full bg-surface-50 dark:bg-surface-950 border border-surface-700 text-surface-900 dark:text-surface-100 text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500 font-mono"
                 />
               </div>
             </div>
@@ -301,16 +301,16 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
                 </h4>
 
                 {/* Global Unit Switcher inside Modal */}
-                <div className="flex items-center gap-2 bg-surface-950 px-2.5 py-1 rounded-xl border border-surface-800">
-                  <span className="text-[11px] font-medium text-gray-400">Unit:</span>
+                <div className="flex items-center gap-2 bg-surface-50 dark:bg-surface-950 px-2.5 py-1 rounded-xl border border-surface-200 dark:border-surface-800">
+                  <span className="text-[11px] font-medium text-surface-500 dark:text-surface-400">Unit:</span>
                   <div className="flex bg-surface-900 border border-surface-700 rounded-lg p-0.5 text-xs">
                     <button
                       type="button"
                       onClick={() => setAllUnits('cm')}
                       className={`px-2.5 py-0.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
                         activeGlobalUnit === 'cm'
-                          ? 'bg-indigo-600 text-white shadow'
-                          : 'text-gray-400 hover:text-white'
+                          ? 'bg-indigo-600 text-surface-900 dark:text-surface-100 shadow'
+                          : 'text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100'
                       }`}
                     >
                       cm
@@ -320,8 +320,8 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
                       onClick={() => setAllUnits('in')}
                       className={`px-2.5 py-0.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
                         activeGlobalUnit === 'in'
-                          ? 'bg-indigo-600 text-white shadow'
-                          : 'text-gray-400 hover:text-white'
+                          ? 'bg-indigo-600 text-surface-900 dark:text-surface-100 shadow'
+                          : 'text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100'
                       }`}
                     >
                       inch (in)
@@ -335,9 +335,9 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
                 {fieldConfigs.map(({ key, label }) => {
                   const field = fields[key];
                   return (
-                    <div key={key} className="bg-surface-950 p-2.5 rounded-xl border border-surface-800 flex flex-col justify-between">
+                    <div key={key} className="bg-surface-50 dark:bg-surface-950 p-2.5 rounded-xl border border-surface-200 dark:border-surface-800 flex flex-col justify-between">
                       <div className="flex justify-between items-center mb-1.5 gap-1">
-                        <label className="text-[11px] font-medium text-gray-300 truncate">
+                        <label className="text-[11px] font-medium text-surface-600 dark:text-surface-300 truncate">
                           {label}
                         </label>
                         {/* Per-Field Unit Toggle */}
@@ -347,8 +347,8 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
                             onClick={() => toggleFieldUnit(key, 'cm')}
                             className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
                               field.unit === 'cm'
-                                ? 'bg-indigo-600 text-white font-bold'
-                                : 'text-gray-400 hover:text-gray-200'
+                                ? 'bg-indigo-600 text-surface-900 dark:text-surface-100 font-bold'
+                                : 'text-surface-500 dark:text-surface-400 hover:text-gray-200'
                             }`}
                           >
                             cm
@@ -358,8 +358,8 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
                             onClick={() => toggleFieldUnit(key, 'in')}
                             className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
                               field.unit === 'in'
-                                ? 'bg-indigo-600 text-white font-bold'
-                                : 'text-gray-400 hover:text-gray-200'
+                                ? 'bg-indigo-600 text-surface-900 dark:text-surface-100 font-bold'
+                                : 'text-surface-500 dark:text-surface-400 hover:text-gray-200'
                             }`}
                           >
                             in
@@ -374,9 +374,9 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
                           placeholder="0.0"
                           value={field.val}
                           onChange={(e) => updateFieldValue(key, e.target.value)}
-                          className="w-full bg-surface-900 border border-surface-700 text-white text-sm rounded-lg pl-2.5 pr-8 py-1.5 focus:outline-none focus:border-brand-500 font-mono"
+                          className="w-full bg-surface-900 border border-surface-700 text-surface-900 dark:text-surface-100 text-sm rounded-lg pl-2.5 pr-8 py-1.5 focus:outline-none focus:border-brand-500 font-mono"
                         />
-                        <span className="absolute right-2.5 top-2 text-[10px] text-gray-400 font-mono pointer-events-none uppercase">
+                        <span className="absolute right-2.5 top-2 text-[10px] text-surface-500 dark:text-surface-400 font-mono pointer-events-none uppercase">
                           {field.unit}
                         </span>
                       </div>
@@ -387,7 +387,7 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-gray-300 uppercase tracking-wider mb-1.5">
+              <label className="block text-xs font-semibold text-surface-600 dark:text-surface-300 uppercase tracking-wider mb-1.5">
                 Notes / Remarks
               </label>
               <textarea
@@ -395,18 +395,18 @@ export const TapeMeasurementModal: React.FC<Props> = ({ initialData, onClose, on
                 placeholder="Add optional notes (e.g., Morning measurement, post-workout pump)..."
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                className="w-full bg-surface-950 border border-surface-700 text-white text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500"
+                className="w-full bg-surface-50 dark:bg-surface-950 border border-surface-700 text-surface-900 dark:text-surface-100 text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-brand-500"
               />
             </div>
           </div>
 
           {/* Footer */}
-          <div className="p-3.5 px-5 border-t border-surface-800 bg-surface-900 shrink-0 flex justify-end gap-3">
+          <div className="p-3.5 px-5 border-t border-surface-200 dark:border-surface-800 bg-surface-900 shrink-0 flex justify-end gap-3">
             <button
               type="button"
               onClick={onClose}
               disabled={saving}
-              className="px-4 py-2 bg-surface-800 hover:bg-surface-700 text-gray-300 text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+              className="px-4 py-2 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-600 dark:text-surface-300 text-xs font-semibold rounded-xl transition-colors cursor-pointer"
             >
               Cancel
             </button>

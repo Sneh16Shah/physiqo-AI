@@ -157,10 +157,10 @@ export const ScanUpload: React.FC<ScanUploadProps> = ({ onUploadSuccess, uploadi
   };
 
   return (
-    <div className="p-6 bg-surface-900 border border-surface-800 rounded-xl shadow-xl space-y-6">
+    <div className="p-6 bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-xl shadow-xl space-y-6">
       <div className="flex justify-between items-center">
-        <h2 className="text-xl font-bold text-white">Upload Body Composition Scan</h2>
-        <span className="text-xs bg-surface-800 text-surface-300 px-3 py-1 rounded-full border border-surface-700">
+        <h2 className="text-xl font-bold text-surface-900 dark:text-surface-100">Upload Body Composition Scan</h2>
+        <span className="text-xs bg-surface-100 dark:bg-surface-800 text-surface-300 px-3 py-1 rounded-full border border-surface-700">
           Supports PNG, JPG, PDF, DOC, DOCX
         </span>
       </div>
@@ -170,10 +170,10 @@ export const ScanUpload: React.FC<ScanUploadProps> = ({ onUploadSuccess, uploadi
         <select
           value={reportType}
           onChange={(e) => setReportType(e.target.value)}
-          className="w-full px-4 py-2.5 bg-surface-950 border border-surface-800 rounded-lg text-white font-medium focus:ring-2 focus:ring-brand-500 focus:outline-none cursor-pointer"
+          className="w-full px-4 py-2.5 bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 rounded-lg text-surface-900 dark:text-surface-100 font-medium focus:ring-2 focus:ring-brand-500 focus:outline-none cursor-pointer"
         >
-          <option value="dexa" className="bg-surface-900 text-white">DEXA Scan</option>
-          <option value="inbody" className="bg-surface-900 text-white">InBody Scan</option>
+          <option value="dexa" className="bg-surface-900 text-surface-900 dark:text-surface-100">DEXA Scan</option>
+          <option value="inbody" className="bg-surface-900 text-surface-900 dark:text-surface-100">InBody Scan</option>
         </select>
       </div>
 
@@ -182,7 +182,7 @@ export const ScanUpload: React.FC<ScanUploadProps> = ({ onUploadSuccess, uploadi
         className={`flex justify-center px-6 pt-8 pb-8 border-2 border-dashed rounded-xl transition-all cursor-pointer ${
           dragActive 
             ? 'border-brand-500 bg-brand-500/10' 
-            : 'border-surface-700 bg-surface-950/60 hover:border-surface-600'
+            : 'border-surface-700 bg-surface-50 dark:bg-surface-950/60 hover:border-surface-600'
         }`}
         onDragEnter={handleDrag}
         onDragLeave={handleDrag}
@@ -191,7 +191,7 @@ export const ScanUpload: React.FC<ScanUploadProps> = ({ onUploadSuccess, uploadi
         onClick={() => fileInputRef.current?.click()}
       >
         <div className="space-y-3 text-center">
-          <div className="mx-auto h-12 w-12 rounded-full bg-surface-800 flex items-center justify-center text-brand-400">
+          <div className="mx-auto h-12 w-12 rounded-full bg-surface-100 dark:bg-surface-800 flex items-center justify-center text-brand-400">
             <svg className="h-6 w-6" stroke="currentColor" fill="none" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 0115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
             </svg>
@@ -231,17 +231,17 @@ export const ScanUpload: React.FC<ScanUploadProps> = ({ onUploadSuccess, uploadi
 
           <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
             {selectedFiles.map((file, index) => (
-              <div key={index} className="flex items-center justify-between p-3 bg-surface-950 border border-surface-800 rounded-lg text-sm">
+              <div key={index} className="flex items-center justify-between p-3 bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 rounded-lg text-sm">
                 <div className="flex items-center gap-3 truncate">
                   {getFileIcon(file.name)}
                   <div className="truncate">
-                    <p className="text-white font-medium truncate">{file.name}</p>
+                    <p className="text-surface-900 dark:text-surface-100 font-medium truncate">{file.name}</p>
                     <p className="text-xs text-surface-400">{formatFileSize(file.size)}</p>
                   </div>
                 </div>
                 <button
                   onClick={(e) => { e.stopPropagation(); removeFile(index); }}
-                  className="text-surface-400 hover:text-red-400 p-1.5 rounded-md hover:bg-surface-800 transition-colors"
+                  className="p-1.5 rounded-md bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-500/25 transition-colors cursor-pointer"
                   title="Remove File"
                 >
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -259,7 +259,7 @@ export const ScanUpload: React.FC<ScanUploadProps> = ({ onUploadSuccess, uploadi
           >
             {uploading ? (
               <>
-                <svg className="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <svg className="animate-spin h-5 w-5 text-surface-900 dark:text-surface-100" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                 </svg>

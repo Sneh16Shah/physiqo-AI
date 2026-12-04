@@ -8,6 +8,10 @@ import lombok.Data;
 @Data
 public class RegisterRequest {
 
+    @NotBlank(message = "Name is required")
+    @Size(min = 2, message = "Name must be at least 2 characters")
+    private String name;
+
     @NotBlank(message = "Email is required")
     @Email(message = "Email must be valid")
     private String email;

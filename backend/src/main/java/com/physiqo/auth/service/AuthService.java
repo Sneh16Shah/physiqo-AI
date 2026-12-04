@@ -59,6 +59,7 @@ public class AuthService {
         // Create default profile
         UserProfile profile = UserProfile.builder()
                 .userId(savedUser.getId())
+                .displayName(request.getName())
                 .unitPreference("METRIC")
                 .timezone("UTC")
                 .build();

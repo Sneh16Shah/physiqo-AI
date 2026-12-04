@@ -59,6 +59,7 @@ public class WorkoutPlanService {
         if (updated.getDescription() != null) plan.setDescription(updated.getDescription());
         if (updated.getGoal() != null) plan.setGoal(updated.getGoal());
         if (updated.getDifficulty() != null) plan.setDifficulty(updated.getDifficulty());
+        if (updated.getTargetFrequencyDays() != null) plan.setTargetFrequencyDays(updated.getTargetFrequencyDays());
         plan.setActive(updated.isActive());
 
         return planRepository.save(plan);

@@ -17,13 +17,13 @@ interface SidebarProps {
 export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   return (
     <aside
-      className={`fixed inset-y-0 left-0 z-40 flex flex-col border-r border-surface-800/80 bg-surface-950/95 backdrop-blur-xl transition-all duration-300 ${
+      className={`fixed inset-y-0 left-0 z-40 flex flex-col border-r border-surface-200 dark:border-surface-800/80 bg-surface-50 dark:bg-surface-950/95 backdrop-blur-xl transition-all duration-300 ${
         collapsed ? 'w-[72px]' : 'w-64'
       }`}
     >
       {/* ── Logo ─────────────────────────────────────────── */}
-      <div className="flex h-16 items-center gap-3 border-b border-surface-800/80 px-4">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-lg font-bold text-white shadow-lg shadow-brand-600/20">
+      <div className="flex h-16 items-center gap-3 border-b border-surface-200 dark:border-surface-800/80 px-4">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-lg font-bold text-surface-900 dark:text-surface-100 shadow-lg shadow-brand-600/20">
           P
         </div>
         {!collapsed && (
@@ -53,10 +53,10 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
       </nav>
 
       {/* ── Collapse toggle ──────────────────────────────── */}
-      <div className="border-t border-surface-800/80 p-3">
+      <div className="border-t border-surface-200 dark:border-surface-800/80 p-3">
         <button
           onClick={onToggle}
-          className="flex w-full items-center justify-center rounded-xl p-2 text-surface-500 transition-colors hover:bg-surface-800 hover:text-surface-300"
+          className="flex w-full items-center justify-center rounded-xl p-2 text-surface-500 transition-colors hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-300"
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
           <svg

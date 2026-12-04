@@ -17,6 +17,7 @@ export interface ActiveExerciseItem {
 
 export interface ActiveSessionData {
   id?: string;
+  planId?: string;
   sessionName: string;
   startedAt: string;
   exercises: ActiveExerciseItem[];
@@ -179,15 +180,39 @@ export const ActiveSessionTab: React.FC<Props> = ({
       });
 
       const payload = {
+        planId: activeSession.planId || null,
         sessionName: activeSession.sessionName,
         startedAt: activeSession.startedAt,
-        endedAt: new Date().toISOString(),
-        durationMinutes: Math.ceil(elapsedSeconds / 60),
+        completedAt: new Date().toISOString(),
+        durationMinutes: Math.max(1, Math.ceil(elapsedSeconds / 60)),
         totalVolumeKg: Math.round(totalVolumeKg),
         notes: `Completed workout session with ${activeSession.exercises.length} exercises.`,
       };
 
-      await workoutApi.startWorkoutSession(payload);
+      const res = await workoutApi.startWorkoutSession(payload);
+      const savedSessionId = res?.data?.id;
+      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+      if (savedSessionId) {
+        for (const ex of activeSession.exercises) {
+          const exerciseRef = uuidPattern.test(ex.exerciseId)
+            ? { id: ex.exerciseId }
+            : { name: ex.exerciseName };
+          for (const s of ex.sets) {
+            try {
+              await workoutApi.logExerciseSet(savedSessionId, {
+                exercise: exerciseRef,
+                setNumber: s.setNumber,
+                weightKg: s.weightKg,
+                reps: s.reps,
+                completed: s.completed,
+              });
+            } catch (setErr) {
+              console.warn('Could not persist set for exercise:', ex.exerciseName, setErr);
+            }
+          }
+        }
+      }
       setActiveSession(null);
       onSessionFinished();
     } catch (err: any) {
@@ -202,10 +227,10 @@ export const ActiveSessionTab: React.FC<Props> = ({
 
   if (!activeSession) {
     return (
-      <div className="py-20 text-center space-y-4 bg-surface-950 rounded-2xl border border-surface-800">
+      <div className="py-20 text-center space-y-4 bg-surface-50 dark:bg-surface-950 rounded-2xl border border-surface-200 dark:border-surface-800">
         <span className="text-4xl">⏱</span>
-        <h3 className="text-xl font-bold text-white">No Active Session Running</h3>
-        <p className="text-xs text-gray-400 max-w-sm mx-auto">
+        <h3 className="text-xl font-bold text-surface-900 dark:text-surface-100">No Active Session Running</h3>
+        <p className="text-xs text-surface-500 dark:text-surface-400 max-w-sm mx-auto">
           Start a new workout session from your routines or kick off an empty session now.
         </p>
         <button
@@ -221,13 +246,13 @@ export const ActiveSessionTab: React.FC<Props> = ({
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       {/* Session Top Bar */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-surface-950 p-4 sm:p-5 rounded-2xl border border-surface-800 shadow-xl">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-surface-50 dark:bg-surface-950 p-4 sm:p-5 rounded-2xl border border-surface-200 dark:border-surface-800 shadow-xl">
         <div>
           <input
             type="text"
             value={activeSession.sessionName}
             onChange={(e) => setActiveSession({ ...activeSession, sessionName: e.target.value })}
-            className="text-xl font-bold text-white bg-transparent border-b border-transparent hover:border-surface-700 focus:border-brand-500 focus:outline-none"
+            className="text-xl font-bold text-surface-900 dark:text-surface-100 bg-transparent border-b border-transparent hover:border-surface-700 focus:border-brand-500 focus:outline-none"
           />
           <div className="flex items-center gap-2 mt-1">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
@@ -240,7 +265,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
         <button
           onClick={handleFinishSession}
           disabled={finishing}
-          className="w-full sm:w-auto px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-emerald-600/20 cursor-pointer flex items-center justify-center gap-2"
+          className="w-full sm:w-auto px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-surface-900 dark:text-surface-100 rounded-xl text-xs font-bold transition-all shadow-lg shadow-emerald-600/20 cursor-pointer flex items-center justify-center gap-2"
         >
           {finishing ? 'Saving...' : '✓ Finish Workout Session'}
         </button>
@@ -251,22 +276,30 @@ export const ActiveSessionTab: React.FC<Props> = ({
         {activeSession.exercises.map((exItem, exIdx) => (
           <div
             key={exIdx}
-            className="bg-surface-950 rounded-2xl border border-surface-800 overflow-hidden shadow-lg"
+            className="bg-surface-50 dark:bg-surface-950 rounded-2xl border border-surface-200 dark:border-surface-800 overflow-hidden shadow-lg"
           >
-            <div className="p-4 bg-surface-900 border-b border-surface-800 flex justify-between items-center">
-              <h4 className="text-base font-bold text-white">{exItem.exerciseName}</h4>
+            <div className="p-4 bg-surface-900 border-b border-surface-200 dark:border-surface-800 flex justify-between items-center">
+              <h4 className="text-base font-bold text-surface-900 dark:text-surface-100">{exItem.exerciseName}</h4>
               <button
+                type="button"
                 onClick={() => handleDeleteExercise(exIdx)}
-                className="text-gray-500 hover:text-red-400 text-xs p-1"
+                className="inline-flex items-center justify-center p-1.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-500/25 transition-all cursor-pointer"
                 title="Remove exercise"
+                aria-label="Remove exercise"
               >
-                🗑
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"
+                  />
+                </svg>
               </button>
             </div>
 
             <div className="p-4 space-y-3">
               {/* Header row */}
-              <div className="grid grid-cols-5 gap-2 text-[11px] font-semibold text-gray-400 uppercase tracking-wider text-center border-b border-surface-800 pb-2">
+              <div className="grid grid-cols-5 gap-2 text-[11px] font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider text-center border-b border-surface-200 dark:border-surface-800 pb-2">
                 <div>Set</div>
                 <div>kg</div>
                 <div>Reps</div>
@@ -282,7 +315,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
                     set.completed ? 'bg-emerald-500/10 border border-emerald-500/20' : ''
                   }`}
                 >
-                  <div className="text-center font-bold text-gray-300 text-sm font-mono">
+                  <div className="text-center font-bold text-surface-600 dark:text-surface-300 text-sm font-mono">
                     {set.setNumber}
                   </div>
                   <input
@@ -290,13 +323,13 @@ export const ActiveSessionTab: React.FC<Props> = ({
                     step="0.5"
                     value={set.weightKg}
                     onChange={(e) => handleUpdateSet(exIdx, setIdx, 'weightKg', e.target.value)}
-                    className="w-full bg-surface-900 border border-surface-700 rounded-lg px-2 py-1 text-center text-white text-sm font-mono focus:outline-none focus:border-brand-500"
+                    className="w-full bg-surface-900 border border-surface-700 rounded-lg px-2 py-1 text-center text-surface-900 dark:text-surface-100 text-sm font-mono focus:outline-none focus:border-brand-500"
                   />
                   <input
                     type="number"
                     value={set.reps}
                     onChange={(e) => handleUpdateSet(exIdx, setIdx, 'reps', e.target.value)}
-                    className="w-full bg-surface-900 border border-surface-700 rounded-lg px-2 py-1 text-center text-white text-sm font-mono focus:outline-none focus:border-brand-500"
+                    className="w-full bg-surface-900 border border-surface-700 rounded-lg px-2 py-1 text-center text-surface-900 dark:text-surface-100 text-sm font-mono focus:outline-none focus:border-brand-500"
                   />
                   <div className="flex justify-center">
                     <button
@@ -304,8 +337,8 @@ export const ActiveSessionTab: React.FC<Props> = ({
                       onClick={() => handleUpdateSet(exIdx, setIdx, 'completed', null)}
                       className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs transition-all cursor-pointer ${
                         set.completed
-                          ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30'
-                          : 'bg-surface-800 text-gray-400 hover:bg-surface-700 hover:text-white'
+                          ? 'bg-emerald-500 text-surface-900 dark:text-surface-100 shadow-md shadow-emerald-500/30'
+                          : 'bg-surface-100 dark:bg-surface-800 text-surface-500 dark:text-surface-400 hover:bg-surface-200 dark:hover:bg-surface-700 hover:text-surface-900 dark:hover:text-surface-100'
                       }`}
                     >
                       ✓
@@ -315,7 +348,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => handleDeleteSet(exIdx, setIdx)}
-                      className="text-gray-500 hover:text-red-400 text-xs"
+                      className="px-2 py-1 rounded-lg bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-500/25 text-xs font-bold transition-all cursor-pointer"
                       title="Remove set"
                     >
                       ✕
@@ -327,7 +360,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => handleAddSet(exIdx)}
-                className="w-full mt-2 py-2 border border-dashed border-surface-700 text-gray-400 hover:text-white hover:border-surface-600 rounded-xl text-xs font-semibold transition-all cursor-pointer"
+                className="w-full mt-2 py-2 border border-dashed border-surface-700 text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100 hover:border-surface-600 rounded-xl text-xs font-semibold transition-all cursor-pointer"
               >
                 + Add Set
               </button>
@@ -338,7 +371,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
 
       <button
         onClick={onOpenExercisePicker}
-        className="w-full py-3.5 bg-surface-950 hover:bg-surface-900 text-brand-400 border border-surface-800 hover:border-brand-500 rounded-2xl font-bold text-sm transition-all cursor-pointer flex items-center justify-center gap-2 shadow-lg"
+        className="w-full py-3.5 bg-surface-50 dark:bg-surface-950 hover:bg-surface-900 text-brand-400 border border-surface-200 dark:border-surface-800 hover:border-brand-500 rounded-2xl font-bold text-sm transition-all cursor-pointer flex items-center justify-center gap-2 shadow-lg"
       >
         <span>➕</span> Add Exercise to Workout
       </button>

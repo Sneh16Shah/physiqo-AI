@@ -216,7 +216,7 @@ const BodyDiagramSvg: React.FC<{ diagramType: string }> = ({ diagramType }) => {
   const isCalfR = diagramType === 'calf_right';
 
   return (
-    <div className="w-full h-40 sm:h-44 bg-surface-950 rounded-xl border border-surface-800 flex items-center justify-center p-2 relative overflow-hidden shrink-0">
+    <div className="w-full h-40 sm:h-44 bg-surface-50 dark:bg-surface-950 rounded-xl border border-surface-200 dark:border-surface-800 flex items-center justify-center p-2 relative overflow-hidden shrink-0">
       <svg className="h-full max-h-40 text-gray-700" viewBox="0 0 200 360" fill="none" stroke="currentColor" strokeWidth="2">
         {/* Head & Neck */}
         <circle cx="100" cy="38" r="20" className="fill-surface-900 stroke-surface-700" />
@@ -315,7 +315,7 @@ const BodyDiagramSvg: React.FC<{ diagramType: string }> = ({ diagramType }) => {
         )}
       </svg>
 
-      <div className="absolute bottom-2 right-2 bg-surface-900/90 border border-surface-800 px-2 py-0.5 rounded text-[10px] text-amber-400 font-mono flex items-center gap-1 shadow">
+      <div className="absolute bottom-2 right-2 bg-surface-900/90 border border-surface-200 dark:border-surface-800 px-2 py-0.5 rounded text-[10px] text-amber-400 font-mono flex items-center gap-1 shadow">
         <span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block animate-pulse"></span>
         Tape Placement
       </div>
@@ -357,21 +357,21 @@ export const MeasurementGuideModal: React.FC<Props> = ({ guideKey, onClose }) =>
         <button
           onClick={onClose}
           aria-label="Close guide"
-          className="absolute top-3.5 right-3.5 z-20 w-9 h-9 text-gray-300 hover:text-white bg-surface-800/90 hover:bg-surface-700 rounded-full border border-surface-600 transition-all flex items-center justify-center font-bold text-base shadow-lg cursor-pointer"
+          className="absolute top-3.5 right-3.5 z-20 w-9 h-9 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 bg-surface-100 dark:bg-surface-800/90 hover:bg-surface-200 dark:hover:bg-surface-700 rounded-full border border-surface-600 transition-all flex items-center justify-center font-bold text-base shadow-lg cursor-pointer"
         >
           ✕
         </button>
 
         {/* Header */}
-        <div className="flex justify-between items-center px-5 py-4 pr-14 border-b border-surface-800 bg-surface-900 shrink-0">
+        <div className="flex justify-between items-center px-5 py-4 pr-14 border-b border-surface-200 dark:border-surface-800 bg-surface-900 shrink-0">
           <div>
             <div className="flex items-center gap-2">
               <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-indigo-500/20 text-indigo-400">
                 {guide.category}
               </span>
-              <span className="text-xs text-gray-400">Guide</span>
+              <span className="text-xs text-surface-500 dark:text-surface-400">Guide</span>
             </div>
-            <h3 className="text-lg sm:text-xl font-bold text-white mt-0.5">How to Measure {guide.name}</h3>
+            <h3 className="text-lg sm:text-xl font-bold text-surface-900 dark:text-surface-100 mt-0.5">How to Measure {guide.name}</h3>
           </div>
         </div>
 
@@ -381,21 +381,21 @@ export const MeasurementGuideModal: React.FC<Props> = ({ guideKey, onClose }) =>
           <BodyDiagramSvg diagramType={guide.diagramType} />
 
           {/* Location Landmark */}
-          <div className="bg-surface-950 p-3 rounded-xl border border-surface-800">
-            <span className="text-[11px] text-gray-400 font-semibold uppercase tracking-wider block mb-0.5">
+          <div className="bg-surface-50 dark:bg-surface-950 p-3 rounded-xl border border-surface-200 dark:border-surface-800">
+            <span className="text-[11px] text-surface-500 dark:text-surface-400 font-semibold uppercase tracking-wider block mb-0.5">
               Exact Landmark Location
             </span>
-            <p className="text-xs sm:text-sm font-medium text-white">{guide.locationText}</p>
+            <p className="text-xs sm:text-sm font-medium text-surface-900 dark:text-surface-100">{guide.locationText}</p>
           </div>
 
           {/* Step-by-Step Instructions */}
           <div>
-            <h4 className="text-xs font-semibold text-gray-300 uppercase tracking-wider mb-2">
+            <h4 className="text-xs font-semibold text-surface-600 dark:text-surface-300 uppercase tracking-wider mb-2">
               Step-by-Step Instructions
             </h4>
-            <ol className="space-y-1.5 text-xs sm:text-sm text-gray-300">
+            <ol className="space-y-1.5 text-xs sm:text-sm text-surface-600 dark:text-surface-300">
               {guide.instructions.map((step, idx) => (
-                <li key={idx} className="flex items-start gap-2.5 bg-surface-950 p-2.5 rounded-lg border border-surface-800/80">
+                <li key={idx} className="flex items-start gap-2.5 bg-surface-50 dark:bg-surface-950 p-2.5 rounded-lg border border-surface-200 dark:border-surface-800/80">
                   <span className="w-5 h-5 rounded-full bg-brand-600/20 text-brand-400 text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">
                     {idx + 1}
                   </span>
@@ -410,7 +410,7 @@ export const MeasurementGuideModal: React.FC<Props> = ({ guideKey, onClose }) =>
             <h4 className="text-xs font-semibold text-amber-400 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
               💡 Pro Tips for Accuracy
             </h4>
-            <ul className="space-y-1 text-xs text-gray-400">
+            <ul className="space-y-1 text-xs text-surface-500 dark:text-surface-400">
               {guide.tips.map((tip, idx) => (
                 <li key={idx} className="flex items-center gap-2">
                   <span className="text-amber-400">•</span>
@@ -422,7 +422,7 @@ export const MeasurementGuideModal: React.FC<Props> = ({ guideKey, onClose }) =>
         </div>
 
         {/* Sticky Footer */}
-        <div className="p-3.5 px-5 border-t border-surface-800 bg-surface-900 shrink-0 flex justify-end">
+        <div className="p-3.5 px-5 border-t border-surface-200 dark:border-surface-800 bg-surface-900 shrink-0 flex justify-end">
           <button
             onClick={onClose}
             className="px-5 py-2 bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold rounded-xl shadow-lg shadow-brand-600/20 transition-all cursor-pointer"

@@ -1,6 +1,6 @@
 # PhysiqO-AI — Docker Compose
 #
-# Infrastructure services (always run): PostgreSQL, Redis, MinIO.
+# Infrastructure services (always run): PostgreSQL, Redis, MinIO (elestio/minio).
 # Application services (opt-in via profiles):
 #   - `backend`     : Spring Boot, profile `app`
 #   - `ai-service`  : FastAPI,    profile `app`
@@ -75,7 +75,7 @@ services:
   # MinIO — S3-compatible object storage for uploaded files
   # ──────────────────────────────────────────────────────────────────────────
   minio:
-    image: minio/minio:latest
+    image: elestio/minio:latest
     container_name: physiqo-minio
     restart: unless-stopped
     ports:

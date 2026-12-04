@@ -49,18 +49,18 @@ export const ProductComparisonPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
-        <h1 className="text-3xl font-bold text-white">Compare Products</h1>
+        <h1 className="text-3xl font-bold text-surface-900 dark:text-surface-100">Compare Products</h1>
         <Link to="/products" className="text-brand-500 hover:text-brand-400 text-sm font-medium">
           Back to Catalog
         </Link>
       </div>
 
-      <div className="bg-surface-900 border border-surface-800 rounded-xl p-6 overflow-x-auto">
+      <div className="bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-xl p-6 overflow-x-auto">
         {productIds.length === 0 ? (
           <div className="text-center py-12 text-surface-400">
             <p className="mb-4">No products selected for comparison.</p>
             <select 
-              className="bg-surface-950 border border-surface-800 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-brand-500 max-w-xs"
+              className="bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 rounded-lg px-4 py-2 text-surface-900 dark:text-surface-100 focus:outline-none focus:border-brand-500 max-w-xs"
               onChange={(e) => {
                 if (e.target.value) addProduct(e.target.value);
                 e.target.value = '';
@@ -78,15 +78,15 @@ export const ProductComparisonPage: React.FC = () => {
           <table className="w-full text-left border-collapse min-w-[800px]">
             <thead>
               <tr>
-                <th className="p-4 border-b border-surface-800 w-48 font-medium text-surface-400">Feature</th>
+                <th className="p-4 border-b border-surface-200 dark:border-surface-800 w-48 font-medium text-surface-400">Feature</th>
                 {products.map(p => (
-                  <th key={p.id} className="p-4 border-b border-surface-800 w-1/4 align-top">
+                  <th key={p.id} className="p-4 border-b border-surface-200 dark:border-surface-800 w-1/4 align-top">
                     <div className="flex justify-between items-start mb-2">
                       <div className="text-xs text-brand-500 font-bold">{p.brand}</div>
-                      <button onClick={() => removeProduct(p.id)} className="text-surface-500 hover:text-red-500 text-xs">✕</button>
+                      <button onClick={() => removeProduct(p.id)} className="px-1.5 py-0.5 rounded bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-500/25 text-xs font-bold transition-colors cursor-pointer">✕</button>
                     </div>
-                    <div className="text-lg font-bold text-white line-clamp-2 mb-2">{p.name}</div>
-                    <div className="h-24 bg-surface-950 rounded flex items-center justify-center mb-2">
+                    <div className="text-lg font-bold text-surface-900 dark:text-surface-100 line-clamp-2 mb-2">{p.name}</div>
+                    <div className="h-24 bg-surface-50 dark:bg-surface-950 rounded flex items-center justify-center mb-2">
                       {p.image_url ? (
                         <img src={p.image_url} alt={p.name} className="max-h-full object-contain" />
                       ) : (
@@ -96,9 +96,9 @@ export const ProductComparisonPage: React.FC = () => {
                   </th>
                 ))}
                 {products.length < 4 && (
-                  <th className="p-4 border-b border-surface-800 align-top">
+                  <th className="p-4 border-b border-surface-200 dark:border-surface-800 align-top">
                     <select 
-                      className="w-full bg-surface-950 border border-surface-800 rounded-lg px-2 py-2 text-white text-sm focus:outline-none focus:border-brand-500"
+                      className="w-full bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 rounded-lg px-2 py-2 text-surface-900 dark:text-surface-100 text-sm focus:outline-none focus:border-brand-500"
                       onChange={(e) => {
                         if (e.target.value) addProduct(e.target.value);
                         e.target.value = '';
@@ -117,7 +117,7 @@ export const ProductComparisonPage: React.FC = () => {
               <tr>
                 <td className="p-4 text-surface-400">Price</td>
                 {products.map(p => (
-                  <td key={p.id} className="p-4 text-white font-bold">
+                  <td key={p.id} className="p-4 text-surface-900 dark:text-surface-100 font-bold">
                     {p.current_lowest_price ? `$${p.current_lowest_price.toFixed(2)}` : 'N/A'}
                   </td>
                 ))}
