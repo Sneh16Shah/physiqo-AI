@@ -104,7 +104,12 @@ public class BodyCompositionService {
             throw new ValidationException("Uploaded scan image has no content.");
         }
 
-        FileResponseDto uploadedFile = storageService.uploadFile(userId, file, "BODY_COMP");
+        FileResponseDto uploadedFile = null;
+        try {
+            uploadedFile = storageService.uploadFile(userId, file, "BODY_COMP");
+        } catch (Exception ex) {
+            log.warn("Object storage unavailable for scan archive; continuing OCR extraction without saving file: {}", ex.getMessage());
+        }
         UUID requestId = UUID.randomUUID();
 
         // Fetch user height from profile for BMI derivation
