@@ -5,8 +5,8 @@ import { toast } from '../../../stores/toastStore';
 export interface ActiveSet {
   id?: string;
   setNumber: number;
-  weightKg: number;
-  reps: number;
+  weightKg: number | '';
+  reps: number | '';
   completed: boolean;
 }
 
@@ -127,8 +127,11 @@ export const ActiveSessionTab: React.FC<Props> = ({
 
     if (field === 'completed') {
       targetSet.completed = !targetSet.completed;
+    } else if (val === '') {
+      targetSet[field] = '';
     } else {
-      targetSet[field] = parseFloat(val) || 0;
+      const parsed = parseFloat(val);
+      targetSet[field] = Number.isNaN(parsed) ? '' : Math.max(0, parsed);
     }
 
     setActiveSession({
@@ -175,7 +178,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
       activeSession.exercises.forEach((ex) => {
         ex.sets.forEach((s) => {
           if (s.completed) {
-            totalVolumeKg += s.weightKg * s.reps;
+            totalVolumeKg += (Number(s.weightKg) || 0) * (Number(s.reps) || 0);
           }
         });
       });
@@ -204,8 +207,8 @@ export const ActiveSessionTab: React.FC<Props> = ({
               await workoutApi.logExerciseSet(savedSessionId, {
                 exercise: exerciseRef,
                 setNumber: s.setNumber,
-                weightKg: s.weightKg,
-                reps: s.reps,
+                weightKg: Number(s.weightKg) || 0,
+                reps: Number(s.reps) || 0,
                 completed: s.completed,
               });
             } catch (setErr) {
@@ -335,12 +338,16 @@ export const ActiveSessionTab: React.FC<Props> = ({
                   <input
                     type="number"
                     step="0.5"
+                    min="0"
+                    placeholder="0"
                     value={set.weightKg}
                     onChange={(e) => handleUpdateSet(exIdx, setIdx, 'weightKg', e.target.value)}
                     className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-2 py-1 text-center text-surface-900 dark:text-surface-100 text-sm font-mono focus:outline-none focus:border-brand-500"
                   />
                   <input
                     type="number"
+                    min="0"
+                    placeholder="0"
                     value={set.reps}
                     onChange={(e) => handleUpdateSet(exIdx, setIdx, 'reps', e.target.value)}
                     className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-2 py-1 text-center text-surface-900 dark:text-surface-100 text-sm font-mono focus:outline-none focus:border-brand-500"

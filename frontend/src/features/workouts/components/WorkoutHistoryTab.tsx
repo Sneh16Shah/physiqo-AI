@@ -186,8 +186,11 @@ export const WorkoutHistoryTab: React.FC = () => {
               : { name: nameVal },
           };
         }
-        const parsed = value === '' ? 0 : Number(value);
-        return { ...s, [field]: Number.isNaN(parsed) ? 0 : parsed };
+        if (value === '') {
+          return { ...s, [field]: undefined };
+        }
+        const parsed = Number(value);
+        return { ...s, [field]: Number.isNaN(parsed) ? undefined : Math.max(0, parsed) };
       });
       const recomputed = Math.round(computeSetsVolume(updated));
       setEditTotalVolumeKg(recomputed > 0 ? String(recomputed) : '');
@@ -704,7 +707,8 @@ export const WorkoutHistoryTab: React.FC = () => {
                             type="number"
                             step="0.5"
                             min="0"
-                            value={s.weightKg ?? 0}
+                            value={s.weightKg ?? ''}
+                            placeholder="0"
                             onChange={(e) => handleEditSetChange(s.id, 'weightKg', e.target.value)}
                             className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1.5 py-1 text-center font-mono text-surface-900 dark:text-surface-100"
                             aria-label="Weight (kg)"
@@ -715,7 +719,8 @@ export const WorkoutHistoryTab: React.FC = () => {
                           <input
                             type="number"
                             min="0"
-                            value={s.reps ?? 0}
+                            value={s.reps ?? ''}
+                            placeholder="0"
                             onChange={(e) => handleEditSetChange(s.id, 'reps', e.target.value)}
                             className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1.5 py-1 text-center font-mono text-surface-900 dark:text-surface-100"
                             aria-label="Reps"
