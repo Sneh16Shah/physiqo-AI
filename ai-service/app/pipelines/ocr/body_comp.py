@@ -85,6 +85,8 @@ class BodyCompOCRPipeline:
             "Never hallucinate or invent missing fields. Leave any unlabeled parameter as null."
         )
 
+        errors: list[str] = []
+
         async def _extract_candidate(label: str, img_candidate: bytes):
             try:
                 res = await self.provider.extract_structured(
@@ -98,6 +100,7 @@ class BodyCompOCRPipeline:
                 return label, res
             except Exception as exc:
                 logger.warning(f"Orientation attempt '{label}' error: {exc}")
+                errors.append(f"{label}: {exc}")
                 return label, None
 
         # Run original orientation first so correctly oriented scans don't pay 4x LLM calls
@@ -161,9 +164,14 @@ class BodyCompOCRPipeline:
         empty = BodyCompositionExtractionResponse(
             measurement=BodyCompositionMeasurementExtracted(), confidence=0.0
         )
+        detail_msg = (
+            f"AI extraction failed to extract body composition metrics from image ({errors[0]})"
+            if errors
+            else "AI extraction failed to extract body composition metrics from image"
+        )
         return StructuredResponse(
             data=empty,
             confidence_score=0.0,
             confidence_category="rejected",
-            error_message="AI extraction failed to extract body composition metrics from image",
+            error_message=detail_msg,
         )
