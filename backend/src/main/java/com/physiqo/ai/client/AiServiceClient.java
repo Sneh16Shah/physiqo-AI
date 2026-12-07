@@ -30,7 +30,7 @@ public class AiServiceClient {
             @Value("${physiqo.ai.service-key:${AI_SERVICE_KEY:dev-service-key}}") String serviceKey) {
         String cleanBaseUrl = baseUrl.trim();
         if (!cleanBaseUrl.startsWith("http://") && !cleanBaseUrl.startsWith("https://")) {
-            cleanBaseUrl = "http://" + cleanBaseUrl;
+            cleanBaseUrl = (cleanBaseUrl.endsWith(".onrender.com") ? "https://" : "http://") + cleanBaseUrl;
         }
         cleanBaseUrl = cleanBaseUrl.endsWith("/api/v1") ? cleanBaseUrl.substring(0, cleanBaseUrl.length() - 7) : cleanBaseUrl;
         if (cleanBaseUrl.endsWith("/")) {
