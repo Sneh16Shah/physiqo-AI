@@ -1,0 +1,2 @@
+ALTER TABLE workout_days
+    ADD COLUMN IF NOT EXISTS weekday VARCHAR(16);

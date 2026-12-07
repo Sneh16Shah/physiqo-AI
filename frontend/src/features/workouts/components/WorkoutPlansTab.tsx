@@ -18,11 +18,40 @@ export interface PlanExerciseItem {
   restSeconds?: number;
 }
 
+const WEEKDAYS = [
+  { value: 'MONDAY', label: 'Monday' },
+  { value: 'TUESDAY', label: 'Tuesday' },
+  { value: 'WEDNESDAY', label: 'Wednesday' },
+  { value: 'THURSDAY', label: 'Thursday' },
+  { value: 'FRIDAY', label: 'Friday' },
+  { value: 'SATURDAY', label: 'Saturday' },
+  { value: 'SUNDAY', label: 'Sunday' },
+] as const;
+
+const JS_DAY_TO_WEEKDAY = [
+  'SUNDAY',
+  'MONDAY',
+  'TUESDAY',
+  'WEDNESDAY',
+  'THURSDAY',
+  'FRIDAY',
+  'SATURDAY',
+] as const;
+
+const getTodayWeekday = (): string => JS_DAY_TO_WEEKDAY[new Date().getDay()] ?? 'MONDAY';
+
+const formatWeekdayLabel = (weekday?: string): string => {
+  if (!weekday) return '';
+  const match = WEEKDAYS.find((w) => w.value === weekday.toUpperCase());
+  return match ? match.label : weekday;
+};
+
 export interface PlanDayItem {
   id?: string;
   dayNumber: number;
   name?: string;
   dayName?: string;
+  weekday?: string;
   notes?: string;
   exercises?: PlanExerciseItem[];
 }
@@ -54,6 +83,7 @@ interface DraftPlanExercise {
 
 interface DraftPlanDay {
   name: string;
+  weekday: string;
   exercises: DraftPlanExercise[];
 }
 
@@ -71,6 +101,7 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [editingPlan, setEditingPlan] = useState<WorkoutPlan | null>(null);
   const [deleteConfirmPlan, setDeleteConfirmPlan] = useState<WorkoutPlan | null>(null);
+  const [schedulePrompt, setSchedulePrompt] = useState<{ plan: WorkoutPlan; selectedIdx: number } | null>(null);
 
   const [name, setName] = useState<string>('');
   const [description, setDescription] = useState<string>('');
@@ -150,6 +181,19 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
       ]);
       const items = plansRes.data.content || plansRes.data || [];
       setPlans(items);
+      const today = getTodayWeekday();
+      setSelectedDayMap((prev) => {
+        const next = { ...prev };
+        for (const p of items as WorkoutPlan[]) {
+          if (next[p.id] === undefined && p.days && p.days.length > 0) {
+            const todayIdx = p.days.findIndex((d) => d.weekday?.toUpperCase() === today);
+            if (todayIdx !== -1) {
+              next[p.id] = todayIdx;
+            }
+          }
+        }
+        return next;
+      });
       const exItems = exRes.data.content || exRes.data || [];
       setLibraryExercises(exItems);
     } catch (err) {
@@ -172,7 +216,7 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
     setGoal('');
     setDifficulty('');
     setActive(true);
-    setDraftDays([{ name: 'Day 1', exercises: [] }]);
+    setDraftDays([{ name: 'Day 1', weekday: '', exercises: [] }]);
     setIsModalOpen(true);
   };
 
@@ -187,6 +231,7 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
 
     const mappedDays: DraftPlanDay[] = (plan.days || []).map((d, dIdx) => ({
       name: d.name || d.dayName || `Day ${d.dayNumber ?? dIdx + 1}`,
+      weekday: d.weekday ? d.weekday.toUpperCase() : '',
       exercises: (d.exercises || []).map((ex) => ({
         exerciseId: ex.exercise?.id || ex.exerciseId || '',
         exerciseName: ex.exercise?.name || ex.exerciseName || 'Exercise',
@@ -194,7 +239,7 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
         targetReps: ex.targetReps || '8-12',
       })),
     }));
-    setDraftDays(mappedDays.length > 0 ? mappedDays : [{ name: 'Day 1', exercises: [] }]);
+    setDraftDays(mappedDays.length > 0 ? mappedDays : [{ name: 'Day 1', weekday: '', exercises: [] }]);
     setIsModalOpen(true);
   };
 
@@ -205,7 +250,7 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
   };
 
   const addDraftDay = () => {
-    setDraftDays((prev) => [...prev, { name: `Day ${prev.length + 1}`, exercises: [] }]);
+    setDraftDays((prev) => [...prev, { name: `Day ${prev.length + 1}`, weekday: '', exercises: [] }]);
   };
 
   const removeDraftDay = (dayIdx: number) => {
@@ -214,6 +259,10 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
 
   const updateDraftDayName = (dayIdx: number, val: string) => {
     setDraftDays((prev) => prev.map((d, i) => (i === dayIdx ? { ...d, name: val } : d)));
+  };
+
+  const updateDraftDayWeekday = (dayIdx: number, val: string) => {
+    setDraftDays((prev) => prev.map((d, i) => (i === dayIdx ? { ...d, weekday: val } : d)));
   };
 
   const addExerciseToDraftDay = (dayIdx: number) => {
@@ -280,6 +329,7 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
         .map((d, dIdx) => ({
           dayNumber: dIdx + 1,
           name: d.name.trim() || `Day ${dIdx + 1}`,
+          weekday: d.weekday || null,
           exercises: d.exercises
             .filter((ex) => ex.exerciseId)
             .map((ex, exIdx) => ({
@@ -466,6 +516,7 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
                       >
                         {planDays.map((d, idx) => (
                           <option key={d.id || idx} value={idx}>
+                            {d.weekday ? `${formatWeekdayLabel(d.weekday)} — ` : ''}
                             {d.name || d.dayName || `Day ${d.dayNumber}`} ({d.exercises?.length || 0} exercises)
                           </option>
                         ))}
@@ -475,7 +526,18 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
                 </div>
 
                 <button
-                  onClick={() => onStartPlanSession(plan, selectedDayIdx)}
+                  onClick={() => {
+                    if (planDays.length === 0) {
+                      onStartPlanSession(plan, 0);
+                      return;
+                    }
+                    const today = getTodayWeekday();
+                    const todayIdx = planDays.findIndex((d) => d.weekday?.toUpperCase() === today);
+                    setSchedulePrompt({
+                      plan,
+                      selectedIdx: todayIdx !== -1 ? todayIdx : selectedDayIdx,
+                    });
+                  }}
                   className="w-full py-2.5 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-brand-600/20 cursor-pointer flex items-center justify-center gap-2"
                 >
                   <span>▶</span> Start Session from Plan
@@ -603,14 +665,27 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
                     key={dayIdx}
                     className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 p-3 space-y-2.5"
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <input
                         type="text"
                         value={day.name}
                         onChange={(e) => updateDraftDayName(dayIdx, e.target.value)}
                         placeholder={`Day ${dayIdx + 1} (e.g. Push Day)`}
-                        className="flex-1 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-xs font-semibold rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-brand-500"
+                        className="flex-1 min-w-[140px] bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-xs font-semibold rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-brand-500"
                       />
+                      <select
+                        value={day.weekday}
+                        onChange={(e) => updateDraftDayWeekday(dayIdx, e.target.value)}
+                        className="bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-xs font-medium rounded-lg px-2 py-1.5 focus:outline-none focus:border-brand-500"
+                        title="Assign weekday for this training day"
+                      >
+                        <option value="">Any Day</option>
+                        {WEEKDAYS.map((w) => (
+                          <option key={w.value} value={w.value}>
+                            {w.label}
+                          </option>
+                        ))}
+                      </select>
                       <button
                         type="button"
                         onClick={() => addExerciseToDraftDay(dayIdx)}
@@ -801,6 +876,121 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
           </div>
         </div>
       )}
+
+      {/* Start Session Schedule Confirmation Modal */}
+      {schedulePrompt && (() => {
+        const promptPlan = schedulePrompt.plan;
+        const promptDays = promptPlan.days || [];
+        const todayCode = getTodayWeekday();
+        const todayLabel = formatWeekdayLabel(todayCode);
+        const todayScheduledIdx = promptDays.findIndex((d) => d.weekday?.toUpperCase() === todayCode);
+        const todayScheduledDay = todayScheduledIdx !== -1 ? promptDays[todayScheduledIdx] : null;
+        const chosenDay = promptDays[schedulePrompt.selectedIdx] || promptDays[0];
+        const chosenDayName = chosenDay?.name || chosenDay?.dayName || `Day ${chosenDay?.dayNumber ?? 1}`;
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setSchedulePrompt(null)}
+          >
+            <div
+              className="bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div>
+                <span className="inline-block px-2.5 py-0.5 rounded-full bg-brand-500/15 text-brand-700 dark:text-brand-400 text-[11px] font-bold uppercase tracking-wider mb-2">
+                  Today is {todayLabel}
+                </span>
+                <h3 className="text-lg font-bold text-surface-900 dark:text-surface-100">
+                  Confirm Today&apos;s Workout
+                </h3>
+                <p className="text-xs text-surface-600 dark:text-surface-300 mt-1">
+                  {todayScheduledDay ? (
+                    <>
+                      Your scheduled workout for <strong>{todayLabel}</strong> is{' '}
+                      <strong>{todayScheduledDay.name || todayScheduledDay.dayName || `Day ${todayScheduledDay.dayNumber}`}</strong>.
+                      Proceed with it or switch to another day in your schedule?
+                    </>
+                  ) : (
+                    <>
+                      No workout is assigned specifically to <strong>{todayLabel}</strong> in{' '}
+                      <strong>{promptPlan.name}</strong>. Pick a day to run today or update your schedule.
+                    </>
+                  )}
+                </p>
+              </div>
+
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {promptDays.map((d, idx) => {
+                  const isToday = d.weekday?.toUpperCase() === todayCode;
+                  const isSelected = idx === schedulePrompt.selectedIdx;
+                  const dName = d.name || d.dayName || `Day ${d.dayNumber}`;
+                  return (
+                    <button
+                      key={d.id || idx}
+                      type="button"
+                      onClick={() => setSchedulePrompt({ ...schedulePrompt, selectedIdx: idx })}
+                      className={`w-full text-left px-3 py-2.5 rounded-xl border text-xs transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                        isSelected
+                          ? 'border-brand-500 bg-brand-500/10 text-surface-900 dark:text-surface-100'
+                          : 'border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 text-surface-700 dark:text-surface-300 hover:border-surface-300 dark:hover:border-surface-700'
+                      }`}
+                    >
+                      <div>
+                        <div className="font-semibold flex items-center gap-2">
+                          <span>{dName}</span>
+                          {isToday && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                              Today
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-surface-500 dark:text-surface-400">
+                          {d.weekday ? formatWeekdayLabel(d.weekday) : 'Flexible Day'} · {d.exercises?.length || 0} exercises
+                        </div>
+                      </div>
+                      {isSelected && <span className="text-brand-600 dark:text-brand-400 font-bold">✓</span>}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-surface-200 dark:border-surface-800">
+                <button
+                  type="button"
+                  onClick={() => setSchedulePrompt(null)}
+                  className="px-3 py-2 rounded-xl bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 text-xs font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const p = schedulePrompt.plan;
+                    setSchedulePrompt(null);
+                    openEditModal(p);
+                  }}
+                  className="px-3 py-2 rounded-xl bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-200 border border-surface-300 dark:border-surface-700 text-xs font-semibold cursor-pointer"
+                >
+                  Edit Schedule
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const { plan: p, selectedIdx } = schedulePrompt;
+                    setSelectedDayMap((prev) => ({ ...prev, [p.id]: selectedIdx }));
+                    setSchedulePrompt(null);
+                    onStartPlanSession(p, selectedIdx);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold shadow-md shadow-brand-600/20 cursor-pointer"
+                >
+                  Proceed ({chosenDayName})
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Delete Plan Confirmation Modal */}
       {deleteConfirmPlan && (

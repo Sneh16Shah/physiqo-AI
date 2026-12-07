@@ -32,6 +32,9 @@ public class WorkoutDay {
     @Column(nullable = false)
     private String name;
 
+    @Column(name = "weekday", length = 16)
+    private String weekday;
+
     private String notes;
 
     @OneToMany(mappedBy = "day", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
