@@ -1,6 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { workoutApi } from '../../../api/workout.api';
 import { toast } from '../../../stores/toastStore';
+
+const EXERCISES_CACHE_KEY = 'physiqlab_exercises_cache_v1';
+
+const readCachedExercises = (): Exercise[] => {
+  try {
+    const raw = localStorage.getItem(EXERCISES_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeCachedExercises = (items: Exercise[]) => {
+  try {
+    localStorage.setItem(EXERCISES_CACHE_KEY, JSON.stringify(items));
+  } catch {
+    // Ignore storage quota errors
+  }
+};
 
 export interface Exercise {
   id: string;
@@ -17,8 +38,8 @@ interface Props {
 }
 
 export const ExerciseLibraryTab: React.FC<Props> = ({ onSelectForActiveSession }) => {
-  const [exercises, setExercises] = useState<Exercise[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [allExercises, setAllExercises] = useState<Exercise[]>(() => readCachedExercises());
+  const [loading, setLoading] = useState<boolean>(() => readCachedExercises().length === 0);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<string>('');
@@ -33,28 +54,46 @@ export const ExerciseLibraryTab: React.FC<Props> = ({ onSelectForActiveSession }
   const [newInstructions, setNewInstructions] = useState<string>('');
   const [saving, setSaving] = useState<boolean>(false);
 
-  const fetchExercises = async () => {
-    setLoading(true);
+  const fetchExercises = async (forceSpinner = false) => {
+    if (forceSpinner || allExercises.length === 0) {
+      setLoading(true);
+    }
     setError(null);
     try {
-      const res = await workoutApi.getExercises({
-        search: search || undefined,
-        category: categoryFilter || undefined,
-        size: 200,
-      });
-      const items = res.data.content || res.data || [];
-      setExercises(items);
+      const res = await workoutApi.getExercises({ size: 200 });
+      const items: Exercise[] = res.data.content || res.data || [];
+      setAllExercises(items);
+      writeCachedExercises(items);
     } catch (err) {
       console.error('Failed to fetch exercises:', err);
-      setError('Could not load exercise library. Please try again.');
+      if (allExercises.length === 0) {
+        setError('Could not load exercise library. Please try again.');
+      }
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchExercises();
-  }, [search, categoryFilter]);
+    fetchExercises(false);
+  }, []);
+
+  const exercises = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const cat = categoryFilter.trim().toUpperCase();
+    return allExercises.filter((ex) => {
+      if (cat) {
+        const exCat = (ex.category || '').toUpperCase();
+        const exEquip = (ex.equipment || '').toUpperCase();
+        if (exCat !== cat && exEquip !== cat) return false;
+      }
+      if (q) {
+        const hay = `${ex.name || ''} ${ex.category || ''} ${ex.equipment || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allExercises, search, categoryFilter]);
 
   const openCreateModal = () => {
     setEditingExercise(null);

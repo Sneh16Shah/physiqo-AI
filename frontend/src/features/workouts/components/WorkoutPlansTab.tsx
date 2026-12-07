@@ -81,6 +81,65 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
   const [draftDays, setDraftDays] = useState<DraftPlanDay[]>([]);
   const [saving, setSaving] = useState<boolean>(false);
 
+  const [customExDayIdx, setCustomExDayIdx] = useState<number | null>(null);
+  const [customExName, setCustomExName] = useState<string>('');
+  const [customExCategory, setCustomExCategory] = useState<string>('ISOLATION');
+  const [customExEquipment, setCustomExEquipment] = useState<string>('DUMBBELL');
+  const [savingCustomEx, setSavingCustomEx] = useState<boolean>(false);
+  const [customExError, setCustomExError] = useState<string | null>(null);
+
+  const handleCreateCustomExercise = async () => {
+    const trimmed = customExName.trim();
+    if (!trimmed || customExDayIdx === null) return;
+    setSavingCustomEx(true);
+    setCustomExError(null);
+    try {
+      const res = await workoutApi.createCustomExercise({
+        name: trimmed,
+        category: customExCategory,
+        equipment: customExEquipment,
+        isCustom: true,
+      });
+      const created: LibraryExercise = res.data;
+      setLibraryExercises((prev) => {
+        const next = [created, ...prev];
+        try {
+          if (localStorage.getItem('physiqlab_exercises_cache_v1')) {
+            localStorage.setItem('physiqlab_exercises_cache_v1', JSON.stringify(next));
+          }
+        } catch {
+          // Ignore storage quota errors
+        }
+        return next;
+      });
+      const targetDay = customExDayIdx;
+      setDraftDays((prev) =>
+        prev.map((d, idx) =>
+          idx === targetDay
+            ? {
+                ...d,
+                exercises: [
+                  ...d.exercises,
+                  {
+                    exerciseId: created.id,
+                    exerciseName: created.name,
+                    targetSets: 3,
+                    targetReps: '8-12',
+                  },
+                ],
+              }
+            : d
+        )
+      );
+      setCustomExName('');
+      setCustomExDayIdx(null);
+    } catch (err: any) {
+      setCustomExError(err?.response?.data?.message || 'Failed to create custom exercise.');
+    } finally {
+      setSavingCustomEx(false);
+    }
+  };
+
   const fetchPlansAndExercises = async () => {
     setLoading(true);
     setError(null);
@@ -559,6 +618,18 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
                       >
                         + Exercise
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomExError(null);
+                          setCustomExName('');
+                          setCustomExDayIdx((prev) => (prev === dayIdx ? null : dayIdx));
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-brand-500/10 hover:bg-brand-500/20 text-brand-700 dark:text-brand-400 text-xs font-semibold border border-brand-500/30 cursor-pointer"
+                        title="Create a new custom exercise and add it to this day"
+                      >
+                        + Custom
+                      </button>
                       {draftDays.length > 1 && (
                         <button
                           type="button"
@@ -570,6 +641,70 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
                         </button>
                       )}
                     </div>
+
+                    {customExDayIdx === dayIdx && (
+                      <div className="rounded-lg border border-brand-500/30 bg-brand-500/5 p-2.5 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-brand-700 dark:text-brand-400">
+                            New Custom Exercise
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCustomExDayIdx(null);
+                              setCustomExError(null);
+                            }}
+                            className="text-[11px] text-surface-500 hover:text-surface-800 dark:hover:text-surface-200 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                        {customExError && (
+                          <p className="text-[11px] text-red-600 dark:text-red-400">{customExError}</p>
+                        )}
+                        <div className="grid grid-cols-12 gap-2">
+                          <input
+                            type="text"
+                            value={customExName}
+                            onChange={(e) => setCustomExName(e.target.value)}
+                            placeholder="Exercise name (e.g. Bayesian Curl)"
+                            className="col-span-12 sm:col-span-6 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-brand-500"
+                          />
+                          <select
+                            value={customExCategory}
+                            onChange={(e) => setCustomExCategory(e.target.value)}
+                            className="col-span-6 sm:col-span-3 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-brand-500"
+                          >
+                            <option value="COMPOUND">Compound</option>
+                            <option value="ISOLATION">Isolation</option>
+                            <option value="CARDIO">Cardio</option>
+                            <option value="MOBILITY">Mobility</option>
+                          </select>
+                          <select
+                            value={customExEquipment}
+                            onChange={(e) => setCustomExEquipment(e.target.value)}
+                            className="col-span-6 sm:col-span-3 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-brand-500"
+                          >
+                            <option value="BARBELL">Barbell</option>
+                            <option value="DUMBBELL">Dumbbell</option>
+                            <option value="CABLE">Cable</option>
+                            <option value="MACHINE">Machine</option>
+                            <option value="BODYWEIGHT">Bodyweight</option>
+                            <option value="KETTLEBELL">Kettlebell</option>
+                          </select>
+                        </div>
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            disabled={savingCustomEx || !customExName.trim()}
+                            onClick={handleCreateCustomExercise}
+                            className="px-3 py-1 rounded-lg bg-brand-600 hover:bg-brand-500 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            {savingCustomEx ? 'Creating...' : 'Create & Add to Day'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {day.exercises.length === 0 ? (
                       <p className="text-[11px] text-surface-500 dark:text-surface-400 italic">
