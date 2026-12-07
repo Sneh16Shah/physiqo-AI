@@ -30,7 +30,10 @@ export function WorkoutsScreen() {
   const [weightKg, setWeightKg] = useState('20');
   const [reps, setReps] = useState('10');
   const [setNumber, setSetNumber] = useState('1');
-  const [setType, setSetType] = useState<'WORKING' | 'WARMUP'>('WORKING');
+  const [setType, setSetType] = useState<'WORKING' | 'WARMUP' | 'ASSISTED'>('WORKING');
+  const [inclinePct, setInclinePct] = useState('');
+  const [speedKmh, setSpeedKmh] = useState('');
+  const [durationMin, setDurationMin] = useState('20');
   const [loggedSets, setLoggedSets] = useState<any[]>([]);
   const [queuedCount, setQueuedCount] = useState(0);
 
@@ -136,14 +139,35 @@ export function WorkoutsScreen() {
     }
   };
 
+  const selectedExercise = exercises.find((ex) => ex.id === selectedExerciseId);
+  const selectedExNameLower = (selectedExercise?.name || '').toLowerCase();
+  const cardioKind: 'treadmill' | 'cycle' | 'step' | null = selectedExNameLower.includes('treadmill')
+    ? 'treadmill'
+    : selectedExNameLower.includes('cycle') || selectedExNameLower.includes('bike')
+    ? 'cycle'
+    : selectedExNameLower.includes('step up') || selectedExNameLower.includes('step down')
+    ? 'step'
+    : null;
+
   const handleLogSet = async () => {
     if (!activeSession || !selectedExerciseId) return;
-    const payload = {
+    const noteParts: string[] = [];
+    if (cardioKind === 'treadmill') {
+      if (inclinePct.trim()) noteParts.push(`Incline: ${inclinePct.trim()}%`);
+      if (speedKmh.trim()) noteParts.push(`Speed: ${speedKmh.trim()} km/h`);
+      if (durationMin.trim()) noteParts.push(`Time: ${durationMin.trim()} min`);
+    } else if (cardioKind) {
+      if (durationMin.trim()) noteParts.push(`Time: ${durationMin.trim()} min`);
+    }
+
+    const payload: Record<string, unknown> = {
       exerciseId: selectedExerciseId,
       setNumber: parseInt(setNumber, 10) || 1,
-      setType,
-      weightKg: parseFloat(weightKg) || 0,
-      reps: parseInt(reps, 10) || 0,
+      setType: cardioKind ? 'WORKING' : setType,
+      weightKg: cardioKind ? 0 : parseFloat(weightKg) || 0,
+      reps: cardioKind === 'treadmill' || cardioKind === 'cycle' ? 0 : parseInt(reps, 10) || 0,
+      durationSeconds: cardioKind ? Math.round((parseFloat(durationMin) || 0) * 60) : undefined,
+      notes: noteParts.length > 0 ? noteParts.join(' | ') : undefined,
       isCompleted: true,
     };
 
@@ -257,18 +281,30 @@ export function WorkoutsScreen() {
           arr.sort((a, b) => (a.setNumber ?? 0) - (b.setNumber ?? 0));
           groupedSets.push(...arr);
         }
-        const workingSets = groupedSets.filter((st) => (st.setType || '').toUpperCase() !== 'WARMUP');
+        const workingSets = groupedSets.filter((st) => {
+          const t = (st.setType || '').toUpperCase();
+          return t !== 'WARMUP';
+        });
         const warmupCount = groupedSets.length - workingSets.length;
         const workingVolume = Math.round(
-          workingSets.reduce((sum, st) => sum + (Number(st.weightKg) || 0) * (Number(st.reps) || 0), 0)
+          workingSets.reduce((sum, st) => {
+            const t = (st.setType || '').toUpperCase();
+            if (t === 'ASSISTED') return sum;
+            return sum + (Number(st.weightKg) || 0) * (Number(st.reps) || 0);
+          }, 0)
         );
         const setsHtml = groupedSets
           .map((st: any) => {
-            const isWarmup = (st.setType || '').toUpperCase() === 'WARMUP';
+            const t = (st.setType || '').toUpperCase();
+            const isWarmup = t === 'WARMUP';
+            const isAssisted = t === 'ASSISTED';
             const typeBadge = isWarmup
               ? '<span style="color:#B45309;font-weight:700;">WARMUP</span>'
+              : isAssisted
+              ? '<span style="color:#0284C7;font-weight:700;">ASSISTED</span>'
               : 'WORKING';
-            return `<tr><td>${st.exerciseName || st.exercise?.name || 'Exercise'}</td><td>${st.setNumber ?? '-'}</td><td>${typeBadge}</td><td>${st.reps ?? '-'}</td><td>${st.weightKg ?? '-'} kg</td></tr>`;
+            const weightCell = st.notes ? st.notes : isAssisted ? `-${st.weightKg ?? 0} kg` : `${st.weightKg ?? '-'} kg`;
+            return `<tr><td>${st.exerciseName || st.exercise?.name || 'Exercise'}</td><td>${st.setNumber ?? '-'}</td><td>${typeBadge}</td><td>${st.reps ?? '-'}</td><td>${weightCell}</td></tr>`;
           })
           .join('');
         return `
@@ -381,35 +417,70 @@ export function WorkoutsScreen() {
                 ))}
               </ScrollView>
 
-              <View style={styles.inputRow}>
-                <View style={styles.flex1}>
-                  <Text style={styles.label}>Set #</Text>
-                  <TextInput style={styles.input} value={setNumber} onChangeText={setSetNumber} keyboardType="numeric" />
+              {cardioKind ? (
+                <View style={styles.inputRow}>
+                  {cardioKind === 'treadmill' ? (
+                    <>
+                      <View style={styles.flex1}>
+                        <Text style={styles.label}>Incline %</Text>
+                        <TextInput style={styles.input} value={inclinePct} onChangeText={setInclinePct} keyboardType="decimal-pad" placeholder="5" placeholderTextColor={colors.textMuted} />
+                      </View>
+                      <View style={styles.flex1}>
+                        <Text style={styles.label}>Speed km/h</Text>
+                        <TextInput style={styles.input} value={speedKmh} onChangeText={setSpeedKmh} keyboardType="decimal-pad" placeholder="8" placeholderTextColor={colors.textMuted} />
+                      </View>
+                    </>
+                  ) : null}
+                  <View style={styles.flex1}>
+                    <Text style={styles.label}>Time (min)</Text>
+                    <TextInput style={styles.input} value={durationMin} onChangeText={setDurationMin} keyboardType="decimal-pad" placeholder="20" placeholderTextColor={colors.textMuted} />
+                  </View>
+                  {cardioKind === 'step' ? (
+                    <View style={styles.flex1}>
+                      <Text style={styles.label}>Steps / Reps</Text>
+                      <TextInput style={styles.input} value={reps} onChangeText={setReps} keyboardType="numeric" placeholder="0" placeholderTextColor={colors.textMuted} />
+                    </View>
+                  ) : null}
                 </View>
-                <View style={styles.flex1}>
-                  <Text style={styles.label}>Weight (kg)</Text>
-                  <TextInput style={styles.input} value={weightKg} onChangeText={setWeightKg} keyboardType="decimal-pad" />
-                </View>
-                <View style={styles.flex1}>
-                  <Text style={styles.label}>Reps</Text>
-                  <TextInput style={styles.input} value={reps} onChangeText={setReps} keyboardType="numeric" />
-                </View>
-              </View>
+              ) : (
+                <>
+                  <View style={styles.inputRow}>
+                    <View style={styles.flex1}>
+                      <Text style={styles.label}>Set #</Text>
+                      <TextInput style={styles.input} value={setNumber} onChangeText={setSetNumber} keyboardType="numeric" />
+                    </View>
+                    <View style={styles.flex1}>
+                      <Text style={styles.label}>{setType === 'ASSISTED' ? 'Assist (kg)' : 'Weight (kg)'}</Text>
+                      <TextInput style={styles.input} value={weightKg} onChangeText={setWeightKg} keyboardType="decimal-pad" />
+                    </View>
+                    <View style={styles.flex1}>
+                      <Text style={styles.label}>Reps</Text>
+                      <TextInput style={styles.input} value={reps} onChangeText={setReps} keyboardType="numeric" />
+                    </View>
+                  </View>
 
-              <View style={styles.actionsRow}>
-                <Pressable
-                  style={[styles.chip, setType === 'WORKING' && styles.chipActive]}
-                  onPress={() => setSetType('WORKING')}
-                >
-                  <Text style={styles.chipText}>Working Set</Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.chip, setType === 'WARMUP' && { backgroundColor: colors.warning, borderColor: colors.warning }]}
-                  onPress={() => setSetType('WARMUP')}
-                >
-                  <Text style={[styles.chipText, setType === 'WARMUP' && { color: '#111827' }]}>WARMUP</Text>
-                </Pressable>
-              </View>
+                  <View style={styles.actionsRow}>
+                    <Pressable
+                      style={[styles.chip, setType === 'WORKING' && styles.chipActive]}
+                      onPress={() => setSetType('WORKING')}
+                    >
+                      <Text style={styles.chipText}>Working</Text>
+                    </Pressable>
+                    <Pressable
+                      style={[styles.chip, setType === 'WARMUP' && { backgroundColor: colors.warning, borderColor: colors.warning }]}
+                      onPress={() => setSetType('WARMUP')}
+                    >
+                      <Text style={[styles.chipText, setType === 'WARMUP' && { color: '#111827' }]}>WARMUP</Text>
+                    </Pressable>
+                    <Pressable
+                      style={[styles.chip, setType === 'ASSISTED' && { backgroundColor: colors.info, borderColor: colors.info }]}
+                      onPress={() => setSetType('ASSISTED')}
+                    >
+                      <Text style={styles.chipText}>ASSISTED</Text>
+                    </Pressable>
+                  </View>
+                </>
+              )}
 
               <Pressable style={styles.primaryBtn} onPress={handleLogSet}>
                 <Text style={styles.primaryBtnText}>+ Log Set (Starts 90s Rest)</Text>

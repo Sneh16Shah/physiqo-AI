@@ -13,6 +13,7 @@ export interface SessionSetItem {
   setType?: string;
   weightKg?: number;
   reps?: number;
+  durationSeconds?: number;
   completed: boolean;
   notes?: string;
   isNew?: boolean;
@@ -51,7 +52,8 @@ const toLocalDateTimeInput = (isoString?: string): string => {
 const computeSetsVolume = (sets?: SessionSetItem[]): number => {
   if (!sets || sets.length === 0) return 0;
   return sets.reduce((sum, s) => {
-    if (!s.completed || (s.setType || '').toUpperCase() === 'WARMUP') return sum;
+    const t = (s.setType || '').toUpperCase();
+    if (!s.completed || t === 'WARMUP' || t === 'ASSISTED') return sum;
     const weight = Number(s.weightKg) || 0;
     const reps = Number(s.reps) || 0;
     return sum + weight * reps;
@@ -175,7 +177,9 @@ export const WorkoutHistoryTab: React.FC = () => {
           return { ...s, completed: Boolean(value) };
         }
         if (field === 'setType') {
-          return { ...s, setType: (s.setType || '').toUpperCase() === 'WARMUP' ? 'WORKING' : 'WARMUP' };
+          const cur = (s.setType || 'WORKING').toUpperCase();
+          const next = cur === 'WORKING' ? 'WARMUP' : cur === 'WARMUP' ? 'ASSISTED' : 'WORKING';
+          return { ...s, setType: next };
         }
         if (field === 'exerciseName') {
           const nameVal = String(value);
@@ -712,11 +716,17 @@ export const WorkoutHistoryTab: React.FC = () => {
                               className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider cursor-pointer ${
                                 (s.setType || '').toUpperCase() === 'WARMUP'
                                   ? 'bg-amber-500/20 text-amber-500 border border-amber-500/40'
+                                  : (s.setType || '').toUpperCase() === 'ASSISTED'
+                                  ? 'bg-sky-500/20 text-sky-400 border border-sky-500/40'
                                   : 'bg-surface-200 dark:bg-surface-800 text-surface-500 hover:text-surface-200'
                               }`}
-                              title="Toggle warm-up set (excluded from working volume)"
+                              title="Cycle set type: WORK -> WARMUP -> ASSISTED"
                             >
-                              {(s.setType || '').toUpperCase() === 'WARMUP' ? 'WARMUP' : 'WORK'}
+                              {(s.setType || '').toUpperCase() === 'WARMUP'
+                                ? 'WARMUP'
+                                : (s.setType || '').toUpperCase() === 'ASSISTED'
+                                ? 'ASSISTED'
+                                : 'WORK'}
                             </button>
                           </div>
                         </div>

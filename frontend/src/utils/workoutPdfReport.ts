@@ -215,6 +215,21 @@ const buildPdfBytes = (pageStreams: string[]): Uint8Array => {
 const isWarmupSet = (s: SessionSetItem): boolean =>
   (s.setType || 'WORKING').trim().toUpperCase() === 'WARMUP';
 
+const isAssistedSet = (s: SessionSetItem): boolean =>
+  (s.setType || 'WORKING').trim().toUpperCase() === 'ASSISTED';
+
+const isCardioSet = (s: SessionSetItem): boolean => {
+  const n = (s.exercise?.name || '').toLowerCase();
+  return (
+    n.includes('treadmill') ||
+    n.includes('cycle') ||
+    n.includes('step up') ||
+    n.includes('step down') ||
+    n.includes('cardio') ||
+    (s.durationSeconds != null && s.durationSeconds > 0 && (Number(s.weightKg) || 0) === 0)
+  );
+};
+
 const groupAndSortSetsByExercise = (sets: SessionSetItem[]): SessionSetItem[] => {
   const buckets = new Map<string, SessionSetItem[]>();
   for (const s of sets) {
@@ -239,7 +254,7 @@ const groupAndSortSetsByExercise = (sets: SessionSetItem[]): SessionSetItem[] =>
 const computeSessionVolume = (sess: CompletedSession): number => {
   if (sess.sets && sess.sets.length > 0) {
     return sess.sets.reduce((acc, s) => {
-      if (!s.completed || isWarmupSet(s)) return acc;
+      if (!s.completed || isWarmupSet(s) || isAssistedSet(s) || isCardioSet(s)) return acc;
       return acc + (Number(s.weightKg) || 0) * (Number(s.reps) || 0);
     }, 0);
   }
@@ -422,26 +437,57 @@ export const generateWorkoutSummaryPdfBytes = ({ sessions, plans = [] }: ReportI
           pdf.drawRect(MARGIN_X, pdf.y - rowHeight, CONTENT_WIDTH, rowHeight, bg, [0.86, 0.89, 0.92]);
 
           const warmup = isWarmupSet(s);
+          const assisted = isAssistedSet(s);
+          const cardio = isCardioSet(s);
           const weightNum = Number(s.weightKg) || 0;
           const repsNum = Number(s.reps) || 0;
-          const volNum = warmup ? 0 : Math.round(weightNum * repsNum);
+          const volNum = warmup || assisted || cardio ? 0 : Math.round(weightNum * repsNum);
           const textTopY = pdf.y - 13;
 
           exLines.forEach((line, lineIdx) => {
             pdf.drawText(line, setCol.exercise.x + 6, textTopY - lineIdx * 11, { size: 8.5, bold: true });
           });
           pdf.drawText(String(s.setNumber ?? rowIdx + 1), setCol.set.x + 6, textTopY, { size: 8.5 });
-          pdf.drawText(warmup ? 'WARMUP' : s.setType || 'WORKING', setCol.type.x + 6, textTopY, {
-            size: 8,
-            bold: warmup,
-            rgb: warmup ? [0.75, 0.4, 0.05] : [0.35, 0.39, 0.45],
-          });
-          pdf.drawText(`${weightNum} kg`, setCol.weight.x + 6, textTopY, { size: 8.5 });
-          pdf.drawText(String(repsNum), setCol.reps.x + 6, textTopY, { size: 8.5 });
-          pdf.drawText(warmup ? 'Warm-up' : `${volNum.toLocaleString()} kg`, setCol.volume.x + 6, textTopY, {
-            size: 8.5,
-            rgb: warmup ? [0.55, 0.58, 0.64] : [0.1, 0.12, 0.16],
-          });
+          pdf.drawText(
+            warmup ? 'WARMUP' : assisted ? 'ASSISTED' : cardio ? 'CARDIO' : s.setType || 'WORKING',
+            setCol.type.x + 6,
+            textTopY,
+            {
+              size: 8,
+              bold: warmup || assisted,
+              rgb: warmup
+                ? [0.75, 0.4, 0.05]
+                : assisted
+                ? [0.05, 0.45, 0.72]
+                : [0.35, 0.39, 0.45],
+            }
+          );
+          const durationMin = s.durationSeconds ? Math.round((s.durationSeconds / 60) * 10) / 10 : 0;
+          const weightLabel = cardio
+            ? s.notes
+              ? s.notes
+              : durationMin > 0
+              ? `${durationMin} min`
+              : 'Cardio'
+            : assisted
+            ? `-${weightNum} kg`
+            : `${weightNum} kg`;
+          pdf.drawText(
+            cardio ? (durationMin > 0 ? `${durationMin} min` : 'Cardio') : weightLabel,
+            setCol.weight.x + 6,
+            textTopY,
+            { size: 8.5 }
+          );
+          pdf.drawText(cardio && repsNum === 0 ? '-' : String(repsNum), setCol.reps.x + 6, textTopY, { size: 8.5 });
+          pdf.drawText(
+            warmup ? 'Warm-up' : assisted ? 'Assisted' : cardio ? (s.notes ? 'Cardio' : '-') : `${volNum.toLocaleString()} kg`,
+            setCol.volume.x + 6,
+            textTopY,
+            {
+              size: 8.5,
+              rgb: warmup || assisted || cardio ? [0.55, 0.58, 0.64] : [0.1, 0.12, 0.16],
+            }
+          );
           pdf.drawText(s.completed ? 'Done' : 'Skipped', setCol.status.x + 6, textTopY, {
             size: 8.5,
             bold: true,
@@ -466,8 +512,10 @@ export const generateWorkoutSummaryPdfBytes = ({ sessions, plans = [] }: ReportI
           if (s.completed && !warmup) {
             entry.completedSets += 1;
             entry.totalReps += r;
-            entry.maxWeight = Math.max(entry.maxWeight, w);
-            entry.volume += w * r;
+            if (!isAssistedSet(s) && !isCardioSet(s)) {
+              entry.maxWeight = Math.max(entry.maxWeight, w);
+              entry.volume += w * r;
+            }
           }
           grouped.set(name, entry);
         }

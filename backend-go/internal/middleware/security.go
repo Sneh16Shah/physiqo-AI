@@ -1,0 +1,129 @@
+package middleware
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/physiqo/backend-go/internal/auth"
+	"github.com/physiqo/backend-go/internal/config"
+	"github.com/redis/go-redis/v9"
+)
+
+type ctxKey string
+
+const (
+	userIDKey ctxKey = "user_id"
+	roleKey   ctxKey = "user_role"
+)
+
+func UserIDFromContext(ctx context.Context) (uuid.UUID, bool) {
+	v, ok := ctx.Value(userIDKey).(uuid.UUID)
+	return v, ok
+}
+
+func WriteJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func WriteError(w http.ResponseWriter, status int, code, message string) {
+	WriteJSON(w, status, map[string]any{
+		"status":    status,
+		"error":     code,
+		"message":   message,
+		"timestamp": time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+func SecurityAndCORS(cfg *config.Config, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+
+		origin := r.Header.Get("Origin")
+		if origin != "" && slices.Contains(cfg.CORSAllowedOrigins, origin) {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Client-Type")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+		}
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func RequireAuth(tm *auth.TokenManager, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		authHeader := r.Header.Get("Authorization")
+		if !strings.HasPrefix(authHeader, "Bearer ") {
+			WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Missing or invalid bearer token")
+			return
+		}
+		tokenStr := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
+		uid, _, role, err := tm.Verify(tokenStr)
+		if err != nil {
+			WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Invalid or expired token")
+			return
+		}
+		ctx := context.WithValue(r.Context(), userIDKey, uid)
+		ctx = context.WithValue(ctx, roleKey, role)
+		next(w, r.WithContext(ctx))
+	}
+}
+
+func RateLimit(rdb *redis.Client, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rdb == nil || strings.HasPrefix(r.URL.Path, "/actuator/health") || r.URL.Path == "/health" {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		bucket := "general"
+		limit := int64(100)
+		window := time.Minute
+		if strings.HasPrefix(r.URL.Path, "/api/v1/auth/") {
+			bucket = "auth"
+			limit = 10
+		}
+
+		ip := clientIP(r)
+		key := "rate_limit:go:" + bucket + ":" + ip
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+
+		count, err := rdb.Incr(ctx, key).Result()
+		if err == nil {
+			if count == 1 {
+				_ = rdb.Expire(ctx, key, window).Err()
+			}
+			if count > limit {
+				WriteError(w, http.StatusTooManyRequests, "RATE_LIMIT_EXCEEDED", "Too many requests. Please slow down.")
+				return
+			}
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
+func clientIP(r *http.Request) string {
+	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
+		return strings.TrimSpace(strings.Split(fwd, ",")[0])
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil {
+		return host
+	}
+	return r.RemoteAddr
+}

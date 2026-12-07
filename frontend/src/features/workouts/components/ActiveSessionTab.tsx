@@ -2,14 +2,33 @@ import React, { useState, useEffect } from 'react';
 import { workoutApi } from '../../../api/workout.api';
 import { toast } from '../../../stores/toastStore';
 
+export type SetType = 'WORKING' | 'WARMUP' | 'ASSISTED';
+
 export interface ActiveSet {
   id?: string;
   setNumber: number;
-  setType?: 'WORKING' | 'WARMUP';
+  setType?: SetType;
   weightKg: number | '';
   reps: number | '';
+  inclinePct?: number | '';
+  speedKmh?: number | '';
+  durationMinutes?: number | '';
   completed: boolean;
 }
+
+const getCardioKind = (name?: string): 'treadmill' | 'cycle' | 'step' | null => {
+  const n = (name || '').toLowerCase();
+  if (n.includes('treadmill')) return 'treadmill';
+  if (n.includes('cycle') || n.includes('cycling') || n.includes('bike')) return 'cycle';
+  if (n.includes('step up') || n.includes('step-up') || n.includes('step down') || n.includes('stair')) return 'step';
+  return null;
+};
+
+const cycleSetType = (current?: SetType): SetType => {
+  if (!current || current === 'WORKING') return 'WARMUP';
+  if (current === 'WARMUP') return 'ASSISTED';
+  return 'WORKING';
+};
 
 export interface ActiveExerciseItem {
   exerciseId: string;
@@ -117,7 +136,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
   const handleUpdateSet = (
     exerciseIdx: number,
     setIdx: number,
-    field: 'weightKg' | 'reps' | 'completed' | 'setType',
+    field: 'weightKg' | 'reps' | 'inclinePct' | 'speedKmh' | 'durationMinutes' | 'completed' | 'setType',
     val: any
   ) => {
     if (!activeSession) return;
@@ -129,7 +148,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
     if (field === 'completed') {
       targetSet.completed = !targetSet.completed;
     } else if (field === 'setType') {
-      targetSet.setType = targetSet.setType === 'WARMUP' ? 'WORKING' : 'WARMUP';
+      targetSet.setType = cycleSetType(targetSet.setType);
     } else if (val === '') {
       targetSet[field] = '';
     } else {
@@ -176,11 +195,12 @@ export const ActiveSessionTab: React.FC<Props> = ({
     setFinishing(true);
 
     try {
-      // Calculate total volume
+      // Calculate working volume (exclude WARMUP, ASSISTED, and cardio)
       let totalVolumeKg = 0;
       activeSession.exercises.forEach((ex) => {
+        if (getCardioKind(ex.exerciseName)) return;
         ex.sets.forEach((s) => {
-          if (s.completed && s.setType !== 'WARMUP') {
+          if (s.completed && s.setType !== 'WARMUP' && s.setType !== 'ASSISTED') {
             totalVolumeKg += (Number(s.weightKg) || 0) * (Number(s.reps) || 0);
           }
         });
@@ -206,13 +226,28 @@ export const ActiveSessionTab: React.FC<Props> = ({
             ? { id: ex.exerciseId }
             : { name: ex.exerciseName };
           for (const s of ex.sets) {
+            const cardio = getCardioKind(ex.exerciseName);
+            const durationSec =
+              s.durationMinutes !== undefined && s.durationMinutes !== ''
+                ? Math.round(Number(s.durationMinutes) * 60)
+                : undefined;
+            const noteParts: string[] = [];
+            if (cardio === 'treadmill') {
+              if (s.inclinePct !== undefined && s.inclinePct !== '') noteParts.push(`Incline: ${s.inclinePct}%`);
+              if (s.speedKmh !== undefined && s.speedKmh !== '') noteParts.push(`Speed: ${s.speedKmh} km/h`);
+              if (s.durationMinutes !== undefined && s.durationMinutes !== '') noteParts.push(`Time: ${s.durationMinutes} min`);
+            } else if (cardio) {
+              if (s.durationMinutes !== undefined && s.durationMinutes !== '') noteParts.push(`Time: ${s.durationMinutes} min`);
+            }
             try {
               await workoutApi.logExerciseSet(savedSessionId, {
                 exercise: exerciseRef,
                 setNumber: s.setNumber,
                 setType: s.setType || 'WORKING',
-                weightKg: Number(s.weightKg) || 0,
-                reps: Number(s.reps) || 0,
+                weightKg: cardio ? 0 : Number(s.weightKg) || 0,
+                reps: cardio === 'treadmill' || cardio === 'cycle' ? 0 : Number(s.reps) || 0,
+                durationSeconds: durationSec,
+                notes: noteParts.length > 0 ? noteParts.join(' | ') : undefined,
                 completed: s.completed,
               });
             } catch (setErr) {
@@ -319,84 +354,245 @@ export const ActiveSessionTab: React.FC<Props> = ({
             </div>
 
             <div className="p-4 space-y-3">
-              {/* Header row */}
-              <div className="grid grid-cols-[52px_minmax(64px,1fr)_minmax(52px,1fr)_38px_28px] sm:grid-cols-5 gap-1.5 sm:gap-2 text-[11px] font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider text-center border-b border-surface-200 dark:border-surface-800 pb-2">
-                <div>Set</div>
-                <div>kg</div>
-                <div>Reps</div>
-                <div>Done</div>
-                <div></div>
-              </div>
+              {(() => {
+                const cardio = getCardioKind(exItem.exerciseName);
+                if (cardio === 'treadmill') {
+                  return (
+                    <>
+                      <div className="grid grid-cols-[44px_1fr_1fr_1fr_36px_26px] gap-1.5 text-[10px] sm:text-[11px] font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider text-center border-b border-surface-200 dark:border-surface-800 pb-2">
+                        <div>Set</div>
+                        <div>Incl %</div>
+                        <div>km/h</div>
+                        <div>Min</div>
+                        <div>Done</div>
+                        <div></div>
+                      </div>
+                      {exItem.sets.map((set, setIdx) => (
+                        <div
+                          key={setIdx}
+                          className={`grid grid-cols-[44px_1fr_1fr_1fr_36px_26px] gap-1.5 items-center p-1 rounded-xl transition-colors ${
+                            set.completed ? 'bg-emerald-500/10 border border-emerald-500/20' : ''
+                          }`}
+                        >
+                          <div className="text-center font-bold text-surface-600 dark:text-surface-300 text-sm font-mono">
+                            {set.setNumber}
+                          </div>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            step="0.5"
+                            min="0"
+                            placeholder="0"
+                            value={set.inclinePct ?? ''}
+                            onChange={(e) => handleUpdateSet(exIdx, setIdx, 'inclinePct', e.target.value)}
+                            className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1 py-1.5 text-center text-surface-900 dark:text-surface-100 text-sm font-mono [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          />
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            step="0.5"
+                            min="0"
+                            placeholder="0"
+                            value={set.speedKmh ?? ''}
+                            onChange={(e) => handleUpdateSet(exIdx, setIdx, 'speedKmh', e.target.value)}
+                            className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1 py-1.5 text-center text-surface-900 dark:text-surface-100 text-sm font-mono [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          />
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            placeholder="20"
+                            value={set.durationMinutes ?? ''}
+                            onChange={(e) => handleUpdateSet(exIdx, setIdx, 'durationMinutes', e.target.value)}
+                            className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1 py-1.5 text-center text-surface-900 dark:text-surface-100 text-sm font-mono [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          />
+                          <div className="flex justify-center">
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateSet(exIdx, setIdx, 'completed', null)}
+                              className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs cursor-pointer ${
+                                set.completed
+                                  ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30'
+                                  : 'bg-surface-100 dark:bg-surface-800 text-surface-500'
+                              }`}
+                            >
+                              ✓
+                            </button>
+                          </div>
+                          <div className="flex justify-center">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSet(exIdx, setIdx)}
+                              className="px-1.5 py-1 rounded-lg bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-400 text-xs font-bold cursor-pointer"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </>
+                  );
+                }
 
-              {/* Set rows */}
-              {exItem.sets.map((set, setIdx) => (
-                <div
-                  key={setIdx}
-                  className={`grid grid-cols-[52px_minmax(64px,1fr)_minmax(52px,1fr)_38px_28px] sm:grid-cols-5 gap-1.5 sm:gap-2 items-center p-1 rounded-xl transition-colors ${
-                    set.completed ? 'bg-emerald-500/10 border border-emerald-500/20' : ''
-                  }`}
-                >
-                  <div className="flex flex-col items-center justify-center gap-0.5">
-                    <span className="font-bold text-surface-600 dark:text-surface-300 text-sm font-mono">
-                      {set.setNumber}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateSet(exIdx, setIdx, 'setType', null)}
-                      className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider cursor-pointer ${
-                        set.setType === 'WARMUP'
-                          ? 'bg-amber-500/20 text-amber-500 border border-amber-500/40'
-                          : 'bg-surface-100 dark:bg-surface-800 text-surface-400 hover:text-surface-200'
-                      }`}
-                      title="Toggle warm-up set (excluded from working volume)"
-                    >
-                      {set.setType === 'WARMUP' ? 'WARMUP' : 'WORK'}
-                    </button>
-                  </div>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    step="0.5"
-                    min="0"
-                    placeholder="0"
-                    value={set.weightKg}
-                    onChange={(e) => handleUpdateSet(exIdx, setIdx, 'weightKg', e.target.value)}
-                    className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1.5 py-1.5 text-center text-surface-900 dark:text-surface-100 text-sm font-mono focus:outline-none focus:border-brand-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  />
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min="0"
-                    placeholder="0"
-                    value={set.reps}
-                    onChange={(e) => handleUpdateSet(exIdx, setIdx, 'reps', e.target.value)}
-                    className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1.5 py-1.5 text-center text-surface-900 dark:text-surface-100 text-sm font-mono focus:outline-none focus:border-brand-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  />
-                  <div className="flex justify-center">
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateSet(exIdx, setIdx, 'completed', null)}
-                      className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs transition-all cursor-pointer ${
-                        set.completed
-                          ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30'
-                          : 'bg-surface-100 dark:bg-surface-800 text-surface-500 dark:text-surface-400 hover:bg-surface-200 dark:hover:bg-surface-700 hover:text-surface-900 dark:hover:text-surface-100'
-                      }`}
-                    >
-                      ✓
-                    </button>
-                  </div>
-                  <div className="flex justify-center">
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteSet(exIdx, setIdx)}
-                      className="px-2 py-1 rounded-lg bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-500/25 text-xs font-bold transition-all cursor-pointer"
-                      title="Remove set"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                </div>
-              ))}
+                if (cardio === 'cycle' || cardio === 'step') {
+                  return (
+                    <>
+                      <div className="grid grid-cols-[52px_1fr_1fr_38px_28px] gap-1.5 text-[11px] font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider text-center border-b border-surface-200 dark:border-surface-800 pb-2">
+                        <div>Set</div>
+                        <div>Time (min)</div>
+                        <div>{cardio === 'step' ? 'Steps/Reps' : 'Notes'}</div>
+                        <div>Done</div>
+                        <div></div>
+                      </div>
+                      {exItem.sets.map((set, setIdx) => (
+                        <div
+                          key={setIdx}
+                          className={`grid grid-cols-[52px_1fr_1fr_38px_28px] gap-1.5 items-center p-1 rounded-xl transition-colors ${
+                            set.completed ? 'bg-emerald-500/10 border border-emerald-500/20' : ''
+                          }`}
+                        >
+                          <div className="text-center font-bold text-surface-600 dark:text-surface-300 text-sm font-mono">
+                            {set.setNumber}
+                          </div>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            placeholder="15"
+                            value={set.durationMinutes ?? ''}
+                            onChange={(e) => handleUpdateSet(exIdx, setIdx, 'durationMinutes', e.target.value)}
+                            className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1.5 py-1.5 text-center text-surface-900 dark:text-surface-100 text-sm font-mono [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          />
+                          {cardio === 'step' ? (
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              min="0"
+                              placeholder="0"
+                              value={set.reps}
+                              onChange={(e) => handleUpdateSet(exIdx, setIdx, 'reps', e.target.value)}
+                              className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1.5 py-1.5 text-center text-surface-900 dark:text-surface-100 text-sm font-mono [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            />
+                          ) : (
+                            <div className="text-center text-xs text-surface-400">Cardio</div>
+                          )}
+                          <div className="flex justify-center">
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateSet(exIdx, setIdx, 'completed', null)}
+                              className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs cursor-pointer ${
+                                set.completed
+                                  ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30'
+                                  : 'bg-surface-100 dark:bg-surface-800 text-surface-500'
+                              }`}
+                            >
+                              ✓
+                            </button>
+                          </div>
+                          <div className="flex justify-center">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSet(exIdx, setIdx)}
+                              className="px-1.5 py-1 rounded-lg bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-400 text-xs font-bold cursor-pointer"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </>
+                  );
+                }
+
+                return (
+                  <>
+                    {/* Header row */}
+                    <div className="grid grid-cols-[58px_minmax(64px,1fr)_minmax(52px,1fr)_38px_28px] sm:grid-cols-5 gap-1.5 sm:gap-2 text-[11px] font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider text-center border-b border-surface-200 dark:border-surface-800 pb-2">
+                      <div>Set</div>
+                      <div>kg</div>
+                      <div>Reps</div>
+                      <div>Done</div>
+                      <div></div>
+                    </div>
+
+                    {/* Set rows */}
+                    {exItem.sets.map((set, setIdx) => (
+                      <div
+                        key={setIdx}
+                        className={`grid grid-cols-[58px_minmax(64px,1fr)_minmax(52px,1fr)_38px_28px] sm:grid-cols-5 gap-1.5 sm:gap-2 items-center p-1 rounded-xl transition-colors ${
+                          set.completed ? 'bg-emerald-500/10 border border-emerald-500/20' : ''
+                        }`}
+                      >
+                        <div className="flex flex-col items-center justify-center gap-0.5">
+                          <span className="font-bold text-surface-600 dark:text-surface-300 text-sm font-mono">
+                            {set.setNumber}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateSet(exIdx, setIdx, 'setType', null)}
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider cursor-pointer ${
+                              set.setType === 'WARMUP'
+                                ? 'bg-amber-500/20 text-amber-500 border border-amber-500/40'
+                                : set.setType === 'ASSISTED'
+                                ? 'bg-sky-500/20 text-sky-400 border border-sky-500/40'
+                                : 'bg-surface-100 dark:bg-surface-800 text-surface-400 hover:text-surface-200'
+                            }`}
+                            title="Cycle set type: WORK -> WARMUP -> ASSISTED (assistance weight)"
+                          >
+                            {set.setType === 'WARMUP'
+                              ? 'WARMUP'
+                              : set.setType === 'ASSISTED'
+                              ? 'ASSISTED'
+                              : 'WORK'}
+                          </button>
+                        </div>
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          step="0.5"
+                          min="0"
+                          placeholder="0"
+                          value={set.weightKg}
+                          onChange={(e) => handleUpdateSet(exIdx, setIdx, 'weightKg', e.target.value)}
+                          className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1.5 py-1.5 text-center text-surface-900 dark:text-surface-100 text-sm font-mono focus:outline-none focus:border-brand-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        />
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min="0"
+                          placeholder="0"
+                          value={set.reps}
+                          onChange={(e) => handleUpdateSet(exIdx, setIdx, 'reps', e.target.value)}
+                          className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1.5 py-1.5 text-center text-surface-900 dark:text-surface-100 text-sm font-mono focus:outline-none focus:border-brand-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        />
+                        <div className="flex justify-center">
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateSet(exIdx, setIdx, 'completed', null)}
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs transition-all cursor-pointer ${
+                              set.completed
+                                ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30'
+                                : 'bg-surface-100 dark:bg-surface-800 text-surface-500 dark:text-surface-400 hover:bg-surface-200 dark:hover:bg-surface-700 hover:text-surface-900 dark:hover:text-surface-100'
+                            }`}
+                          >
+                            ✓
+                          </button>
+                        </div>
+                        <div className="flex justify-center">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSet(exIdx, setIdx)}
+                            className="px-2 py-1 rounded-lg bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-500/25 text-xs font-bold transition-all cursor-pointer"
+                            title="Remove set"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </>
+                );
+              })()}
 
               <button
                 type="button"
