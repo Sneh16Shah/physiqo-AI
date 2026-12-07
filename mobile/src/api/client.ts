@@ -8,7 +8,7 @@ interface RetriableConfig extends InternalAxiosRequestConfig {
 }
 
 export const apiClient = axios.create({
-  timeout: 20000,
+  timeout: 65000,
   headers: {
     'Content-Type': 'application/json',
     'X-Client-Type': 'mobile',
@@ -40,7 +40,7 @@ async function performTokenRefresh(): Promise<string | null> {
     `${apiBaseUrl}/auth/refresh`,
     { refreshToken },
     {
-      timeout: 15000,
+      timeout: 60000,
       headers: {
         'Content-Type': 'application/json',
         'X-Client-Type': 'mobile',

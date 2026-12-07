@@ -5,6 +5,7 @@ import { toast } from '../../../stores/toastStore';
 export interface ActiveSet {
   id?: string;
   setNumber: number;
+  setType?: 'WORKING' | 'WARMUP';
   weightKg: number | '';
   reps: number | '';
   completed: boolean;
@@ -116,7 +117,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
   const handleUpdateSet = (
     exerciseIdx: number,
     setIdx: number,
-    field: 'weightKg' | 'reps' | 'completed',
+    field: 'weightKg' | 'reps' | 'completed' | 'setType',
     val: any
   ) => {
     if (!activeSession) return;
@@ -127,6 +128,8 @@ export const ActiveSessionTab: React.FC<Props> = ({
 
     if (field === 'completed') {
       targetSet.completed = !targetSet.completed;
+    } else if (field === 'setType') {
+      targetSet.setType = targetSet.setType === 'WARMUP' ? 'WORKING' : 'WARMUP';
     } else if (val === '') {
       targetSet[field] = '';
     } else {
@@ -177,7 +180,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
       let totalVolumeKg = 0;
       activeSession.exercises.forEach((ex) => {
         ex.sets.forEach((s) => {
-          if (s.completed) {
+          if (s.completed && s.setType !== 'WARMUP') {
             totalVolumeKg += (Number(s.weightKg) || 0) * (Number(s.reps) || 0);
           }
         });
@@ -207,6 +210,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
               await workoutApi.logExerciseSet(savedSessionId, {
                 exercise: exerciseRef,
                 setNumber: s.setNumber,
+                setType: s.setType || 'WORKING',
                 weightKg: Number(s.weightKg) || 0,
                 reps: Number(s.reps) || 0,
                 completed: s.completed,
@@ -316,7 +320,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
 
             <div className="p-4 space-y-3">
               {/* Header row */}
-              <div className="grid grid-cols-5 gap-2 text-[11px] font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider text-center border-b border-surface-200 dark:border-surface-800 pb-2">
+              <div className="grid grid-cols-[52px_minmax(64px,1fr)_minmax(52px,1fr)_38px_28px] sm:grid-cols-5 gap-1.5 sm:gap-2 text-[11px] font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider text-center border-b border-surface-200 dark:border-surface-800 pb-2">
                 <div>Set</div>
                 <div>kg</div>
                 <div>Reps</div>
@@ -328,29 +332,45 @@ export const ActiveSessionTab: React.FC<Props> = ({
               {exItem.sets.map((set, setIdx) => (
                 <div
                   key={setIdx}
-                  className={`grid grid-cols-5 gap-2 items-center p-1 rounded-xl transition-colors ${
+                  className={`grid grid-cols-[52px_minmax(64px,1fr)_minmax(52px,1fr)_38px_28px] sm:grid-cols-5 gap-1.5 sm:gap-2 items-center p-1 rounded-xl transition-colors ${
                     set.completed ? 'bg-emerald-500/10 border border-emerald-500/20' : ''
                   }`}
                 >
-                  <div className="text-center font-bold text-surface-600 dark:text-surface-300 text-sm font-mono">
-                    {set.setNumber}
+                  <div className="flex flex-col items-center justify-center gap-0.5">
+                    <span className="font-bold text-surface-600 dark:text-surface-300 text-sm font-mono">
+                      {set.setNumber}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateSet(exIdx, setIdx, 'setType', null)}
+                      className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider cursor-pointer ${
+                        set.setType === 'WARMUP'
+                          ? 'bg-amber-500/20 text-amber-500 border border-amber-500/40'
+                          : 'bg-surface-100 dark:bg-surface-800 text-surface-400 hover:text-surface-200'
+                      }`}
+                      title="Toggle warm-up set (excluded from working volume)"
+                    >
+                      {set.setType === 'WARMUP' ? 'WARMUP' : 'WORK'}
+                    </button>
                   </div>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="0.5"
                     min="0"
                     placeholder="0"
                     value={set.weightKg}
                     onChange={(e) => handleUpdateSet(exIdx, setIdx, 'weightKg', e.target.value)}
-                    className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-2 py-1 text-center text-surface-900 dark:text-surface-100 text-sm font-mono focus:outline-none focus:border-brand-500"
+                    className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1.5 py-1.5 text-center text-surface-900 dark:text-surface-100 text-sm font-mono focus:outline-none focus:border-brand-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
                   <input
                     type="number"
+                    inputMode="numeric"
                     min="0"
                     placeholder="0"
                     value={set.reps}
                     onChange={(e) => handleUpdateSet(exIdx, setIdx, 'reps', e.target.value)}
-                    className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-2 py-1 text-center text-surface-900 dark:text-surface-100 text-sm font-mono focus:outline-none focus:border-brand-500"
+                    className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1.5 py-1.5 text-center text-surface-900 dark:text-surface-100 text-sm font-mono focus:outline-none focus:border-brand-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
                   <div className="flex justify-center">
                     <button

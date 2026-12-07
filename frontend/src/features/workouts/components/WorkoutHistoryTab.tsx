@@ -51,7 +51,7 @@ const toLocalDateTimeInput = (isoString?: string): string => {
 const computeSetsVolume = (sets?: SessionSetItem[]): number => {
   if (!sets || sets.length === 0) return 0;
   return sets.reduce((sum, s) => {
-    if (!s.completed) return sum;
+    if (!s.completed || (s.setType || '').toUpperCase() === 'WARMUP') return sum;
     const weight = Number(s.weightKg) || 0;
     const reps = Number(s.reps) || 0;
     return sum + weight * reps;
@@ -165,7 +165,7 @@ export const WorkoutHistoryTab: React.FC = () => {
 
   const handleEditSetChange = (
     setId: string,
-    field: 'exerciseName' | 'weightKg' | 'reps' | 'completed',
+    field: 'exerciseName' | 'weightKg' | 'reps' | 'completed' | 'setType',
     value: string | boolean
   ) => {
     setEditSets((prev) => {
@@ -173,6 +173,9 @@ export const WorkoutHistoryTab: React.FC = () => {
         if (s.id !== setId) return s;
         if (field === 'completed') {
           return { ...s, completed: Boolean(value) };
+        }
+        if (field === 'setType') {
+          return { ...s, setType: (s.setType || '').toUpperCase() === 'WARMUP' ? 'WORKING' : 'WARMUP' };
         }
         if (field === 'exerciseName') {
           const nameVal = String(value);
@@ -301,6 +304,7 @@ export const WorkoutHistoryTab: React.FC = () => {
               exercise: s.exercise?.id
                 ? { id: s.exercise.id }
                 : { name: s.exercise?.name?.trim() || 'Exercise' },
+              setType: s.setType || 'WORKING',
               weightKg: s.weightKg ?? 0,
               reps: s.reps ?? 0,
               completed: s.completed,
@@ -691,7 +695,7 @@ export const WorkoutHistoryTab: React.FC = () => {
                         key={s.id}
                         className="grid grid-cols-12 gap-2 items-center bg-surface-50 dark:bg-surface-950 p-2 rounded-xl border border-surface-200 dark:border-surface-800 text-xs"
                       >
-                        <div className="col-span-5 space-y-0.5">
+                        <div className="col-span-12 sm:col-span-5 space-y-0.5">
                           <input
                             type="text"
                             list="workout-history-exercises"
@@ -700,34 +704,50 @@ export const WorkoutHistoryTab: React.FC = () => {
                             placeholder="Exercise name"
                             className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-2 py-1 text-xs font-semibold text-surface-900 dark:text-surface-100 focus:outline-none focus:border-brand-500"
                           />
-                          <span className="text-[10px] text-surface-500 font-mono block pl-1">Set {s.setNumber}</span>
+                          <div className="flex items-center gap-2 pl-1">
+                            <span className="text-[10px] text-surface-500 font-mono">Set {s.setNumber}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleEditSetChange(s.id, 'setType', true)}
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider cursor-pointer ${
+                                (s.setType || '').toUpperCase() === 'WARMUP'
+                                  ? 'bg-amber-500/20 text-amber-500 border border-amber-500/40'
+                                  : 'bg-surface-200 dark:bg-surface-800 text-surface-500 hover:text-surface-200'
+                              }`}
+                              title="Toggle warm-up set (excluded from working volume)"
+                            >
+                              {(s.setType || '').toUpperCase() === 'WARMUP' ? 'WARMUP' : 'WORK'}
+                            </button>
+                          </div>
                         </div>
-                        <div className="col-span-2">
+                        <div className="col-span-4 sm:col-span-2">
                           <input
                             type="number"
+                            inputMode="decimal"
                             step="0.5"
                             min="0"
                             value={s.weightKg ?? ''}
                             placeholder="0"
                             onChange={(e) => handleEditSetChange(s.id, 'weightKg', e.target.value)}
-                            className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1.5 py-1 text-center font-mono text-surface-900 dark:text-surface-100"
+                            className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1.5 py-1.5 text-center font-mono text-surface-900 dark:text-surface-100 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                             aria-label="Weight (kg)"
                             title="Weight (kg)"
                           />
                         </div>
-                        <div className="col-span-2">
+                        <div className="col-span-4 sm:col-span-2">
                           <input
                             type="number"
+                            inputMode="numeric"
                             min="0"
                             value={s.reps ?? ''}
                             placeholder="0"
                             onChange={(e) => handleEditSetChange(s.id, 'reps', e.target.value)}
-                            className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1.5 py-1 text-center font-mono text-surface-900 dark:text-surface-100"
+                            className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1.5 py-1.5 text-center font-mono text-surface-900 dark:text-surface-100 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                             aria-label="Reps"
                             title="Reps"
                           />
                         </div>
-                        <div className="col-span-3 flex items-center justify-end gap-1.5">
+                        <div className="col-span-4 sm:col-span-3 flex items-center justify-end gap-1.5">
                           <button
                             type="button"
                             onClick={() => handleEditSetChange(s.id, 'completed', !s.completed)}

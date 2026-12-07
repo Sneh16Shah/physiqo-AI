@@ -212,15 +212,41 @@ const buildPdfBytes = (pageStreams: string[]): Uint8Array => {
   return encoder.encode(pdf);
 };
 
+const isWarmupSet = (s: SessionSetItem): boolean =>
+  (s.setType || 'WORKING').trim().toUpperCase() === 'WARMUP';
+
+const groupAndSortSetsByExercise = (sets: SessionSetItem[]): SessionSetItem[] => {
+  const buckets = new Map<string, SessionSetItem[]>();
+  for (const s of sets) {
+    const key = s.exercise?.name?.trim() || 'Exercise';
+    const list = buckets.get(key) || [];
+    list.push(s);
+    buckets.set(key, list);
+  }
+  const ordered: SessionSetItem[] = [];
+  for (const list of buckets.values()) {
+    list.sort((a, b) => {
+      const aWarm = isWarmupSet(a) ? 0 : 1;
+      const bWarm = isWarmupSet(b) ? 0 : 1;
+      const numDiff = (a.setNumber ?? 0) - (b.setNumber ?? 0);
+      return numDiff !== 0 ? numDiff : aWarm - bWarm;
+    });
+    ordered.push(...list);
+  }
+  return ordered;
+};
+
 const computeSessionVolume = (sess: CompletedSession): number => {
+  if (sess.sets && sess.sets.length > 0) {
+    return sess.sets.reduce((acc, s) => {
+      if (!s.completed || isWarmupSet(s)) return acc;
+      return acc + (Number(s.weightKg) || 0) * (Number(s.reps) || 0);
+    }, 0);
+  }
   if (sess.totalVolumeKg != null && Number(sess.totalVolumeKg) > 0) {
     return Number(sess.totalVolumeKg);
   }
-  if (!sess.sets || sess.sets.length === 0) return 0;
-  return sess.sets.reduce((acc, s) => {
-    if (!s.completed) return acc;
-    return acc + (Number(s.weightKg) || 0) * (Number(s.reps) || 0);
-  }, 0);
+  return 0;
 };
 
 const formatDayAndDate = (iso?: string): string => {
@@ -291,9 +317,11 @@ export const generateWorkoutSummaryPdfBytes = ({ sessions, plans = [] }: ReportI
       const workoutType = sess.sessionName?.trim() || 'Workout Session';
       const dayAndDate = formatDayAndDate(sess.startedAt);
       const sessionVolume = Math.round(computeSessionVolume(sess));
-      const sets: SessionSetItem[] = sess.sets || [];
-      const completedSets = sets.filter((s) => s.completed);
-      const totalReps = completedSets.reduce((sum, s) => sum + (Number(s.reps) || 0), 0);
+      const rawSets: SessionSetItem[] = sess.sets || [];
+      const sets = groupAndSortSetsByExercise(rawSets);
+      const workingCompletedSets = sets.filter((s) => s.completed && !isWarmupSet(s));
+      const warmupSets = sets.filter((s) => isWarmupSet(s));
+      const totalReps = workingCompletedSets.reduce((sum, s) => sum + (Number(s.reps) || 0), 0);
 
       // Session Header Card
       const notesLines = sess.notes ? wrapText(sess.notes, CONTENT_WIDTH - 95, 9) : [];
@@ -319,9 +347,9 @@ export const generateWorkoutSummaryPdfBytes = ({ sessions, plans = [] }: ReportI
       });
 
       rowY -= 18;
-      pdf.drawText('SETS / REPS:', MARGIN_X + 12, rowY, { size: 9, bold: true, rgb: [0.35, 0.39, 0.45] });
+      pdf.drawText('WORKING SETS:', MARGIN_X + 12, rowY, { size: 9, bold: true, rgb: [0.35, 0.39, 0.45] });
       pdf.drawText(
-        `${completedSets.length} completed (${sets.length} total)  |  ${totalReps} total reps`,
+        `${workingCompletedSets.length} working (${warmupSets.length} warm-up, ${sets.length} total)  |  ${totalReps} working reps`,
         MARGIN_X + 122,
         rowY,
         { size: 9.5 }
@@ -393,19 +421,27 @@ export const generateWorkoutSummaryPdfBytes = ({ sessions, plans = [] }: ReportI
           const bg: [number, number, number] = rowIdx % 2 === 0 ? [1, 1, 1] : [0.97, 0.98, 0.99];
           pdf.drawRect(MARGIN_X, pdf.y - rowHeight, CONTENT_WIDTH, rowHeight, bg, [0.86, 0.89, 0.92]);
 
+          const warmup = isWarmupSet(s);
           const weightNum = Number(s.weightKg) || 0;
           const repsNum = Number(s.reps) || 0;
-          const volNum = Math.round(weightNum * repsNum);
+          const volNum = warmup ? 0 : Math.round(weightNum * repsNum);
           const textTopY = pdf.y - 13;
 
           exLines.forEach((line, lineIdx) => {
             pdf.drawText(line, setCol.exercise.x + 6, textTopY - lineIdx * 11, { size: 8.5, bold: true });
           });
           pdf.drawText(String(s.setNumber ?? rowIdx + 1), setCol.set.x + 6, textTopY, { size: 8.5 });
-          pdf.drawText(s.setType || 'WORKING', setCol.type.x + 6, textTopY, { size: 8, rgb: [0.35, 0.39, 0.45] });
+          pdf.drawText(warmup ? 'WARMUP' : s.setType || 'WORKING', setCol.type.x + 6, textTopY, {
+            size: 8,
+            bold: warmup,
+            rgb: warmup ? [0.75, 0.4, 0.05] : [0.35, 0.39, 0.45],
+          });
           pdf.drawText(`${weightNum} kg`, setCol.weight.x + 6, textTopY, { size: 8.5 });
           pdf.drawText(String(repsNum), setCol.reps.x + 6, textTopY, { size: 8.5 });
-          pdf.drawText(`${volNum.toLocaleString()} kg`, setCol.volume.x + 6, textTopY, { size: 8.5 });
+          pdf.drawText(warmup ? 'Warm-up' : `${volNum.toLocaleString()} kg`, setCol.volume.x + 6, textTopY, {
+            size: 8.5,
+            rgb: warmup ? [0.55, 0.58, 0.64] : [0.1, 0.12, 0.16],
+          });
           pdf.drawText(s.completed ? 'Done' : 'Skipped', setCol.status.x + 6, textTopY, {
             size: 8.5,
             bold: true,
@@ -425,8 +461,9 @@ export const generateWorkoutSummaryPdfBytes = ({ sessions, plans = [] }: ReportI
           const entry = grouped.get(name) || { sets: 0, completedSets: 0, totalReps: 0, maxWeight: 0, volume: 0 };
           const w = Number(s.weightKg) || 0;
           const r = Number(s.reps) || 0;
+          const warmup = isWarmupSet(s);
           entry.sets += 1;
-          if (s.completed) {
+          if (s.completed && !warmup) {
             entry.completedSets += 1;
             entry.totalReps += r;
             entry.maxWeight = Math.max(entry.maxWeight, w);

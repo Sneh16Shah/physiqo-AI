@@ -30,6 +30,7 @@ export function WorkoutsScreen() {
   const [weightKg, setWeightKg] = useState('20');
   const [reps, setReps] = useState('10');
   const [setNumber, setSetNumber] = useState('1');
+  const [setType, setSetType] = useState<'WORKING' | 'WARMUP'>('WORKING');
   const [loggedSets, setLoggedSets] = useState<any[]>([]);
   const [queuedCount, setQueuedCount] = useState(0);
 
@@ -37,6 +38,12 @@ export function WorkoutsScreen() {
   const [showPlanModal, setShowPlanModal] = useState(false);
   const [planName, setPlanName] = useState('');
   const [planFreq, setPlanFreq] = useState('4');
+
+  // Edit session modal
+  const [editingSession, setEditingSession] = useState<any | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editDuration, setEditDuration] = useState('30');
+  const [editSets, setEditSets] = useState<Array<{ id: string; exerciseName: string; setNumber: number; setType: string; weightKg: string; reps: string }>>([]);
 
   const plansQuery = useQuery({
     queryKey: ['workoutPlans'],
@@ -134,6 +141,7 @@ export function WorkoutsScreen() {
     const payload = {
       exerciseId: selectedExerciseId,
       setNumber: parseInt(setNumber, 10) || 1,
+      setType,
       weightKg: parseFloat(weightKg) || 0,
       reps: parseInt(reps, 10) || 0,
       isCompleted: true,
@@ -178,6 +186,46 @@ export function WorkoutsScreen() {
     }
   };
 
+  const openEditSession = (s: any) => {
+    setEditingSession(s);
+    setEditName(s.name || 'Workout Session');
+    setEditDuration(String(s.durationMinutes ?? 1));
+    setEditSets(
+      (s.sets || []).map((st: any) => ({
+        id: st.id,
+        exerciseName: st.exerciseName || 'Exercise',
+        setNumber: st.setNumber ?? 1,
+        setType: (st.setType || 'WORKING').toUpperCase(),
+        weightKg: st.weightKg != null ? String(st.weightKg) : '',
+        reps: st.reps != null ? String(st.reps) : '',
+      }))
+    );
+  };
+
+  const handleSaveEditSession = async () => {
+    if (!editingSession) return;
+    try {
+      await workoutApi.updateWorkoutSession(editingSession.id, {
+        name: editName.trim() || 'Workout Session',
+        startedAt: editingSession.startedAt,
+        durationMinutes: Math.max(1, parseInt(editDuration, 10) || 1),
+      });
+      for (const st of editSets) {
+        if (!st.id) continue;
+        await workoutApi.updateExerciseSet(editingSession.id, st.id, {
+          setNumber: st.setNumber,
+          setType: st.setType || 'WORKING',
+          weightKg: parseFloat(st.weightKg) || 0,
+          reps: parseInt(st.reps, 10) || 0,
+        });
+      }
+      setEditingSession(null);
+      await queryClient.invalidateQueries({ queryKey: ['workoutSessions'] });
+    } catch (err: any) {
+      Alert.alert('Error', err?.response?.data?.message || 'Could not update session.');
+    }
+  };
+
   const handleDeleteSession = (id: string) => {
     Alert.alert('Delete Session', 'Delete this workout session?', [
       { text: 'Cancel', style: 'cancel' },
@@ -196,18 +244,39 @@ export function WorkoutsScreen() {
     const rowsHtml = targetSessions
       .map((s) => {
         const dt = s.startedAt ? new Date(s.startedAt).toDateString() : 'N/A';
-        const setsHtml = (s.sets || [])
-          .map(
-            (st: any) =>
-              `<tr><td>${st.exerciseName || 'Exercise'}</td><td>${st.setNumber ?? '-'}</td><td>${st.reps ?? '-'}</td><td>${st.weightKg ?? '-'} kg</td></tr>`
-          )
+        const rawSets = s.sets || [];
+        const buckets = new Map<string, any[]>();
+        for (const st of rawSets) {
+          const exName = st.exerciseName || st.exercise?.name || 'Exercise';
+          const arr = buckets.get(exName) || [];
+          arr.push(st);
+          buckets.set(exName, arr);
+        }
+        const groupedSets: any[] = [];
+        for (const arr of buckets.values()) {
+          arr.sort((a, b) => (a.setNumber ?? 0) - (b.setNumber ?? 0));
+          groupedSets.push(...arr);
+        }
+        const workingSets = groupedSets.filter((st) => (st.setType || '').toUpperCase() !== 'WARMUP');
+        const warmupCount = groupedSets.length - workingSets.length;
+        const workingVolume = Math.round(
+          workingSets.reduce((sum, st) => sum + (Number(st.weightKg) || 0) * (Number(st.reps) || 0), 0)
+        );
+        const setsHtml = groupedSets
+          .map((st: any) => {
+            const isWarmup = (st.setType || '').toUpperCase() === 'WARMUP';
+            const typeBadge = isWarmup
+              ? '<span style="color:#B45309;font-weight:700;">WARMUP</span>'
+              : 'WORKING';
+            return `<tr><td>${st.exerciseName || st.exercise?.name || 'Exercise'}</td><td>${st.setNumber ?? '-'}</td><td>${typeBadge}</td><td>${st.reps ?? '-'}</td><td>${st.weightKg ?? '-'} kg</td></tr>`;
+          })
           .join('');
         return `
           <h3>Type of Workout: ${s.name || 'Workout Session'}</h3>
-          <p><strong>Day & Date:</strong> ${dt} · <strong>Duration:</strong> ${s.durationMinutes ?? 1} mins</p>
+          <p><strong>Day & Date:</strong> ${dt} · <strong>Duration:</strong> ${s.durationMinutes ?? 1} mins · <strong>Working Sets:</strong> ${workingSets.length} (${warmupCount} warm-up) · <strong>Working Volume:</strong> ${workingVolume.toLocaleString()} kg</p>
           <table>
-            <thead><tr><th>Exercise</th><th>Set</th><th>Reps</th><th>Weight</th></tr></thead>
-            <tbody>${setsHtml || '<tr><td colspan="4">No sets recorded</td></tr>'}</tbody>
+            <thead><tr><th>Exercise</th><th>Set</th><th>Type</th><th>Reps</th><th>Weight</th></tr></thead>
+            <tbody>${setsHtml || '<tr><td colspan="5">No sets recorded</td></tr>'}</tbody>
           </table>
         `;
       })
@@ -327,6 +396,21 @@ export function WorkoutsScreen() {
                 </View>
               </View>
 
+              <View style={styles.actionsRow}>
+                <Pressable
+                  style={[styles.chip, setType === 'WORKING' && styles.chipActive]}
+                  onPress={() => setSetType('WORKING')}
+                >
+                  <Text style={styles.chipText}>Working Set</Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.chip, setType === 'WARMUP' && { backgroundColor: colors.warning, borderColor: colors.warning }]}
+                  onPress={() => setSetType('WARMUP')}
+                >
+                  <Text style={[styles.chipText, setType === 'WARMUP' && { color: '#111827' }]}>WARMUP</Text>
+                </Pressable>
+              </View>
+
               <Pressable style={styles.primaryBtn} onPress={handleLogSet}>
                 <Text style={styles.primaryBtnText}>+ Log Set (Starts 90s Rest)</Text>
               </Pressable>
@@ -371,6 +455,12 @@ export function WorkoutsScreen() {
                     </Text>
                   </View>
                   <View style={styles.sessionActions}>
+                    <Pressable
+                      style={styles.sessionEditBtn}
+                      onPress={() => openEditSession(s)}
+                    >
+                      <Text style={styles.editBtnText}>Edit</Text>
+                    </Pressable>
                     <Pressable
                       style={styles.sessionPdfBtn}
                       onPress={() => handleExportPdf([s], s.name || 'Workout Session')}
@@ -421,6 +511,99 @@ export function WorkoutsScreen() {
               </Pressable>
             </View>
           </View>
+        </View>
+      </Modal>
+
+      <Modal visible={Boolean(editingSession)} transparent animationType="slide">
+        <View style={styles.modalBackdrop}>
+          <ScrollView contentContainerStyle={styles.modalScroll}>
+            <View style={styles.modalCard}>
+              <Text style={styles.cardTitle}>Edit Workout Session</Text>
+              <Text style={styles.label}>Session Name</Text>
+              <TextInput
+                style={styles.input}
+                value={editName}
+                onChangeText={setEditName}
+                placeholder="Workout Session"
+                placeholderTextColor={colors.textMuted}
+              />
+              <Text style={styles.label}>Duration (mins)</Text>
+              <TextInput
+                style={styles.input}
+                value={editDuration}
+                onChangeText={setEditDuration}
+                keyboardType="numeric"
+                placeholder="30"
+                placeholderTextColor={colors.textMuted}
+              />
+              {editSets.map((st, idx) => (
+                <View key={st.id || idx} style={{ marginTop: 10 }}>
+                  <View style={[styles.cardRow, { marginBottom: 4 }]}>
+                    <Text style={styles.muted}>
+                      {st.exerciseName} · Set {st.setNumber}
+                    </Text>
+                    <Pressable
+                      style={[
+                        styles.chip,
+                        st.setType === 'WARMUP' && { backgroundColor: colors.warning, borderColor: colors.warning },
+                      ]}
+                      onPress={() =>
+                        setEditSets((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, setType: item.setType === 'WARMUP' ? 'WORKING' : 'WARMUP' } : item
+                          )
+                        )
+                      }
+                    >
+                      <Text style={[styles.chipText, st.setType === 'WARMUP' && { color: '#111827' }]}>
+                        {st.setType === 'WARMUP' ? 'WARMUP' : 'WORK'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                  <View style={styles.inputRow}>
+                    <View style={styles.flex1}>
+                      <Text style={styles.label}>Weight (kg)</Text>
+                      <TextInput
+                        style={styles.input}
+                        value={st.weightKg}
+                        onChangeText={(v) =>
+                          setEditSets((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, weightKg: v } : item))
+                          )
+                        }
+                        keyboardType="decimal-pad"
+                        placeholder="0"
+                        placeholderTextColor={colors.textMuted}
+                      />
+                    </View>
+                    <View style={styles.flex1}>
+                      <Text style={styles.label}>Reps</Text>
+                      <TextInput
+                        style={styles.input}
+                        value={st.reps}
+                        onChangeText={(v) =>
+                          setEditSets((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, reps: v } : item))
+                          )
+                        }
+                        keyboardType="numeric"
+                        placeholder="0"
+                        placeholderTextColor={colors.textMuted}
+                      />
+                    </View>
+                  </View>
+                </View>
+              ))}
+              <View style={styles.actionsRow}>
+                <Pressable style={styles.secondaryBtn} onPress={() => setEditingSession(null)}>
+                  <Text style={styles.secondaryBtnText}>Cancel</Text>
+                </Pressable>
+                <Pressable style={styles.primaryBtn} onPress={handleSaveEditSession}>
+                  <Text style={styles.primaryBtnText}>Save Changes</Text>
+                </Pressable>
+              </View>
+            </View>
+          </ScrollView>
         </View>
       </Modal>
     </View>
@@ -509,6 +692,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 8,
+  },
+  sessionEditBtn: {
+    backgroundColor: colors.warning,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  modalScroll: {
+    flexGrow: 1,
+    justifyContent: 'center',
   },
   deleteBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 12 },
   editBtn: {
