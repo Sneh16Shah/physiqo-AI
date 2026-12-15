@@ -12,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import software.amazon.awssdk.core.ResponseBytes;
@@ -40,6 +41,9 @@ public class MinioStorageService implements StorageService {
     @Value("${minio.bucket:physiqo-uploads}")
     private String bucket;
 
+    @Value("${minio.endpoint:http://localhost:9000}")
+    private String minioEndpoint;
+
     private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
             "image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/webp",
             "application/pdf", "application/msword",
@@ -52,6 +56,9 @@ public class MinioStorageService implements StorageService {
 
     @PostConstruct
     public void ensureBucketExists() {
+        if (minioEndpoint == null || minioEndpoint.isBlank() || minioEndpoint.contains("example.invalid")) {
+            return;
+        }
         try {
             s3Client.headBucket(HeadBucketRequest.builder().bucket(bucket).build());
         } catch (NoSuchBucketException e) {
@@ -68,8 +75,11 @@ public class MinioStorageService implements StorageService {
     }
 
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public FileResponseDto uploadFile(UUID userId, MultipartFile file, String category) {
+        if (minioEndpoint == null || minioEndpoint.isBlank() || minioEndpoint.contains("example.invalid")) {
+            throw new StorageException(ErrorCode.STORAGE_UPLOAD_FAILED, "Object storage is not configured");
+        }
         if (file == null || file.isEmpty()) {
             throw new ValidationException("Uploaded file cannot be empty");
         }

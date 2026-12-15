@@ -100,15 +100,22 @@ public class AiOrchestrationService {
             throw new ValidationException("Unable to read uploaded meal image: " + ex.getMessage());
         }
 
-        FileResponseDto fileInfo = storageService.uploadFile(userId, file, "MEAL");
+        FileResponseDto fileInfo = null;
+        try {
+            fileInfo = storageService.uploadFile(userId, file, "MEAL");
+        } catch (Exception ex) {
+            log.warn("Object storage unavailable for meal archive; continuing AI estimation without saving file: {}", ex.getMessage());
+        }
         UUID requestId = UUID.randomUUID();
         Map<String, Object> response = aiServiceClient.estimateMeal(
                 requestId, fileBytes, file.getOriginalFilename(), contentType);
 
         if (response != null) {
             Map<String, Object> enriched = new LinkedHashMap<>(response);
-            enriched.put("fileId", fileInfo.getId());
-            enriched.put("fileUrl", fileInfo.getUrl());
+            if (fileInfo != null) {
+                enriched.put("fileId", fileInfo.getId());
+                enriched.put("fileUrl", fileInfo.getUrl());
+            }
             return enriched;
         }
         return Map.of();
