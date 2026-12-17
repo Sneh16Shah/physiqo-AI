@@ -26,6 +26,18 @@ const getCardioKind = (name?: string): 'treadmill' | 'runwalk' | 'cycle' | 'step
   return null;
 };
 
+const formatLivePace = (speedKmh?: number | '', distKm?: number | '', mins?: number | ''): string | null => {
+  let spd = Number(speedKmh) || 0;
+  if (spd <= 0 && Number(distKm) > 0 && Number(mins) > 0) {
+    spd = Number(distKm) / (Number(mins) / 60);
+  }
+  if (spd <= 0) return null;
+  const totalSec = Math.round(3600 / spd);
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}:${s.toString().padStart(2, '0')} /km`;
+};
+
 const cycleSetType = (current?: SetType): SetType => {
   if (!current || current === 'WORKING') return 'WARMUP';
   if (current === 'WARMUP') return 'ASSISTED';
@@ -481,7 +493,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
                           <input
                             type="number"
                             inputMode="decimal"
-                            step="0.1"
+                            step="0.01"
                             min="0"
                             placeholder="5.0"
                             value={set.distanceKm ?? ''}
@@ -491,7 +503,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
                           <input
                             type="number"
                             inputMode="decimal"
-                            step="0.5"
+                            step="0.1"
                             min="0"
                             placeholder="8.0"
                             value={set.speedKmh ?? ''}
@@ -501,6 +513,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
                           <input
                             type="number"
                             inputMode="decimal"
+                            step="0.1"
                             min="0"
                             placeholder="30"
                             value={set.durationMinutes ?? ''}
@@ -531,6 +544,15 @@ export const ActiveSessionTab: React.FC<Props> = ({
                           </div>
                         </div>
                       ))}
+                      {exItem.sets.some((s) => formatLivePace(s.speedKmh, s.distanceKm, s.durationMinutes)) && (
+                        <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-mono text-right pr-2">
+                          Pace:{' '}
+                          {exItem.sets
+                            .map((s) => formatLivePace(s.speedKmh, s.distanceKm, s.durationMinutes))
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                      )}
                     </>
                   );
                 }

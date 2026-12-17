@@ -17,7 +17,71 @@ export interface SessionSetItem {
   completed: boolean;
   notes?: string;
   isNew?: boolean;
+  cardioDistanceKm?: number | '';
+  cardioSpeedKmh?: number | '';
+  cardioInclinePct?: number | '';
+  cardioDurationMin?: number | '';
 }
+
+const getHistoryCardioKind = (name?: string): 'treadmill' | 'runwalk' | 'cycle' | 'step' | null => {
+  const n = (name || '').toLowerCase();
+  if (n.includes('treadmill')) return 'treadmill';
+  if (/\b(run|running|jog|jogging|sprint|walk|walking)\b/.test(n)) return 'runwalk';
+  if (n.includes('cycle') || n.includes('cycling') || n.includes('bike')) return 'cycle';
+  if (n.includes('step up') || n.includes('step-up') || n.includes('step down') || n.includes('stair')) return 'step';
+  return null;
+};
+
+const hydrateCardioEditFields = (s: SessionSetItem): SessionSetItem => {
+  const notes = s.notes || '';
+  const distMatch = notes.match(/Distance:\s*([0-9]+(?:\.[0-9]+)?)\s*km/i);
+  const speedMatch = notes.match(/Speed:\s*([0-9]+(?:\.[0-9]+)?)\s*km\/h/i);
+  const inclineMatch = notes.match(/Incline:\s*([0-9]+(?:\.[0-9]+)?)\s*%/i);
+  const timeMatch = notes.match(/Time:\s*([0-9]+(?:\.[0-9]+)?)\s*min/i);
+
+  const durMin =
+    s.durationSeconds && s.durationSeconds > 0
+      ? Number((s.durationSeconds / 60).toFixed(1))
+      : timeMatch?.[1]
+      ? Number(timeMatch[1])
+      : '';
+
+  return {
+    ...s,
+    cardioDistanceKm: distMatch?.[1] ? Number(distMatch[1]) : '',
+    cardioSpeedKmh: speedMatch?.[1] ? Number(speedMatch[1]) : '',
+    cardioInclinePct: inclineMatch?.[1] ? Number(inclineMatch[1]) : '',
+    cardioDurationMin: durMin,
+  };
+};
+
+const buildCardioSetNotes = (kind: 'treadmill' | 'runwalk' | 'cycle' | 'step', s: SessionSetItem): string => {
+  const parts: string[] = [];
+  if (kind === 'runwalk') {
+    if (s.cardioDistanceKm !== undefined && s.cardioDistanceKm !== '') parts.push(`Distance: ${s.cardioDistanceKm} km`);
+    if (s.cardioSpeedKmh !== undefined && s.cardioSpeedKmh !== '') parts.push(`Speed: ${s.cardioSpeedKmh} km/h`);
+    if (s.cardioDurationMin !== undefined && s.cardioDurationMin !== '') parts.push(`Time: ${s.cardioDurationMin} min`);
+  } else if (kind === 'treadmill') {
+    if (s.cardioInclinePct !== undefined && s.cardioInclinePct !== '') parts.push(`Incline: ${s.cardioInclinePct}%`);
+    if (s.cardioSpeedKmh !== undefined && s.cardioSpeedKmh !== '') parts.push(`Speed: ${s.cardioSpeedKmh} km/h`);
+    if (s.cardioDurationMin !== undefined && s.cardioDurationMin !== '') parts.push(`Time: ${s.cardioDurationMin} min`);
+  } else {
+    if (s.cardioDurationMin !== undefined && s.cardioDurationMin !== '') parts.push(`Time: ${s.cardioDurationMin} min`);
+  }
+  return parts.join(', ');
+};
+
+const formatHistoryPace = (speedKmh?: number | '', distKm?: number | '', mins?: number | ''): string | null => {
+  let spd = Number(speedKmh) || 0;
+  if (spd <= 0 && Number(distKm) > 0 && Number(mins) > 0) {
+    spd = Number(distKm) / (Number(mins) / 60);
+  }
+  if (spd <= 0) return null;
+  const totalSec = Math.round(3600 / spd);
+  const m = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  return `${m}:${sec.toString().padStart(2, '0')} /km`;
+};
 
 export interface CompletedSession {
   id: string;
@@ -151,7 +215,7 @@ export const WorkoutHistoryTab: React.FC = () => {
     setEditTotalVolumeKg(effectiveVolume != null ? String(effectiveVolume) : '');
     setEditRating(sess.rating ?? 0);
     setEditNotes(sess.notes || '');
-    setEditSets(sess.sets ? sess.sets.map((s) => ({ ...s })) : []);
+    setEditSets(sess.sets ? sess.sets.map((s) => hydrateCardioEditFields({ ...s })) : []);
     setRemovedSetIds([]);
     setNewSetExerciseName(exerciseOptions[0]?.name || 'Barbell Bench Press');
     setNewSetWeightKg('50');
@@ -167,7 +231,16 @@ export const WorkoutHistoryTab: React.FC = () => {
 
   const handleEditSetChange = (
     setId: string,
-    field: 'exerciseName' | 'weightKg' | 'reps' | 'completed' | 'setType',
+    field:
+      | 'exerciseName'
+      | 'weightKg'
+      | 'reps'
+      | 'completed'
+      | 'setType'
+      | 'cardioDistanceKm'
+      | 'cardioSpeedKmh'
+      | 'cardioInclinePct'
+      | 'cardioDurationMin',
     value: string | boolean
   ) => {
     setEditSets((prev) => {
@@ -193,11 +266,37 @@ export const WorkoutHistoryTab: React.FC = () => {
               : { name: nameVal },
           };
         }
+        const isCardioField =
+          field === 'cardioDistanceKm' ||
+          field === 'cardioSpeedKmh' ||
+          field === 'cardioInclinePct' ||
+          field === 'cardioDurationMin';
+
+        let nextSet: SessionSetItem;
         if (value === '') {
-          return { ...s, [field]: undefined };
+          nextSet = { ...s, [field]: isCardioField ? '' : undefined };
+        } else {
+          const parsed = Number(value);
+          nextSet = { ...s, [field]: Number.isNaN(parsed) ? (isCardioField ? '' : undefined) : Math.max(0, parsed) };
         }
-        const parsed = Number(value);
-        return { ...s, [field]: Number.isNaN(parsed) ? undefined : Math.max(0, parsed) };
+
+        if (getHistoryCardioKind(nextSet.exercise?.name) === 'runwalk') {
+          const dist = Number(nextSet.cardioDistanceKm) || 0;
+          const mins = Number(nextSet.cardioDurationMin) || 0;
+          const spd = Number(nextSet.cardioSpeedKmh) || 0;
+          if (field === 'cardioDistanceKm' && dist > 0 && mins > 0) {
+            nextSet.cardioSpeedKmh = Number((dist / (mins / 60)).toFixed(1));
+          } else if (field === 'cardioSpeedKmh' && spd > 0 && mins > 0) {
+            nextSet.cardioDistanceKm = Number((spd * (mins / 60)).toFixed(2));
+          } else if (field === 'cardioDurationMin' && mins > 0) {
+            if (dist > 0) {
+              nextSet.cardioSpeedKmh = Number((dist / (mins / 60)).toFixed(1));
+            } else if (spd > 0) {
+              nextSet.cardioDistanceKm = Number((spd * (mins / 60)).toFixed(2));
+            }
+          }
+        }
+        return nextSet;
       });
       const recomputed = Math.round(computeSetsVolume(updated));
       setEditTotalVolumeKg(recomputed > 0 ? String(recomputed) : '');
@@ -303,28 +402,44 @@ export const WorkoutHistoryTab: React.FC = () => {
       const existingSets = editSets.filter((s) => !s.isNew);
       if (existingSets.length > 0) {
         await Promise.all(
-          existingSets.map((s) =>
-            workoutApi.updateExerciseSet(editingSession.id, s.id, {
+          existingSets.map((s) => {
+            const cardio = getHistoryCardioKind(s.exercise?.name);
+            const durationSec =
+              cardio && s.cardioDurationMin !== undefined && s.cardioDurationMin !== ''
+                ? Math.round(Number(s.cardioDurationMin) * 60)
+                : s.durationSeconds;
+            const notesVal = cardio ? buildCardioSetNotes(cardio, s) : s.notes;
+            return workoutApi.updateExerciseSet(editingSession.id, s.id, {
               exercise: s.exercise?.id
                 ? { id: s.exercise.id }
                 : { name: s.exercise?.name?.trim() || 'Exercise' },
               setType: s.setType || 'WORKING',
-              weightKg: s.weightKg ?? 0,
-              reps: s.reps ?? 0,
+              weightKg: cardio ? 0 : s.weightKg ?? 0,
+              reps: cardio ? 0 : s.reps ?? 0,
+              durationSeconds: durationSec,
+              notes: notesVal,
               completed: s.completed,
-            })
-          )
+            });
+          })
         );
       }
 
       const newSets = editSets.filter((s) => s.isNew);
       for (const s of newSets) {
+        const cardio = getHistoryCardioKind(s.exercise?.name);
+        const durationSec =
+          cardio && s.cardioDurationMin !== undefined && s.cardioDurationMin !== ''
+            ? Math.round(Number(s.cardioDurationMin) * 60)
+            : s.durationSeconds;
+        const notesVal = cardio ? buildCardioSetNotes(cardio, s) : s.notes;
         await workoutApi.logExerciseSet(editingSession.id, {
           exercise: s.exercise?.id ? { id: s.exercise.id } : { name: s.exercise?.name || 'Exercise' },
           setNumber: s.setNumber,
           setType: s.setType || 'WORKING',
-          weightKg: s.weightKg ?? 0,
-          reps: s.reps ?? 0,
+          weightKg: cardio ? 0 : s.weightKg ?? 0,
+          reps: cardio ? 0 : s.reps ?? 0,
+          durationSeconds: durationSec,
+          notes: notesVal,
           completed: s.completed,
         });
       }
@@ -694,7 +809,13 @@ export const WorkoutHistoryTab: React.FC = () => {
                       <div className="col-span-2 text-center">Reps</div>
                       <div className="col-span-3 text-right">Status / Del</div>
                     </div>
-                    {editSets.map((s) => (
+                    {editSets.map((s) => {
+                      const cardio = getHistoryCardioKind(s.exercise?.name);
+                      const livePace =
+                        cardio === 'runwalk' || cardio === 'treadmill'
+                          ? formatHistoryPace(s.cardioSpeedKmh, s.cardioDistanceKm, s.cardioDurationMin)
+                          : null;
+                      return (
                       <div
                         key={s.id}
                         className="grid grid-cols-12 gap-2 items-center bg-surface-50 dark:bg-surface-950 p-2 rounded-xl border border-surface-200 dark:border-surface-800 text-xs"
@@ -710,6 +831,7 @@ export const WorkoutHistoryTab: React.FC = () => {
                           />
                           <div className="flex items-center gap-2 pl-1">
                             <span className="text-[10px] text-surface-500 font-mono">Set {s.setNumber}</span>
+                            {!cardio && (
                             <button
                               type="button"
                               onClick={() => handleEditSetChange(s.id, 'setType', true)}
@@ -728,8 +850,102 @@ export const WorkoutHistoryTab: React.FC = () => {
                                 ? 'ASSISTED'
                                 : 'WORK'}
                             </button>
+                            )}
+                            {livePace && (
+                              <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
+                                {livePace}
+                              </span>
+                            )}
                           </div>
                         </div>
+                        {cardio === 'runwalk' ? (
+                          <div className="col-span-8 sm:col-span-4 grid grid-cols-3 gap-1">
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              step="0.01"
+                              min="0"
+                              value={s.cardioDistanceKm ?? ''}
+                              placeholder="km"
+                              onChange={(e) => handleEditSetChange(s.id, 'cardioDistanceKm', e.target.value)}
+                              className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1 py-1.5 text-center font-mono text-surface-900 dark:text-surface-100 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              title="Distance (km)"
+                            />
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              step="0.1"
+                              min="0"
+                              value={s.cardioSpeedKmh ?? ''}
+                              placeholder="km/h"
+                              onChange={(e) => handleEditSetChange(s.id, 'cardioSpeedKmh', e.target.value)}
+                              className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1 py-1.5 text-center font-mono text-surface-900 dark:text-surface-100 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              title="Speed (km/h)"
+                            />
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              step="0.1"
+                              min="0"
+                              value={s.cardioDurationMin ?? ''}
+                              placeholder="min"
+                              onChange={(e) => handleEditSetChange(s.id, 'cardioDurationMin', e.target.value)}
+                              className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1 py-1.5 text-center font-mono text-surface-900 dark:text-surface-100 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              title="Duration (minutes)"
+                            />
+                          </div>
+                        ) : cardio === 'treadmill' ? (
+                          <div className="col-span-8 sm:col-span-4 grid grid-cols-3 gap-1">
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              step="0.5"
+                              min="0"
+                              value={s.cardioInclinePct ?? ''}
+                              placeholder="Incl%"
+                              onChange={(e) => handleEditSetChange(s.id, 'cardioInclinePct', e.target.value)}
+                              className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1 py-1.5 text-center font-mono text-surface-900 dark:text-surface-100 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              title="Incline %"
+                            />
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              step="0.1"
+                              min="0"
+                              value={s.cardioSpeedKmh ?? ''}
+                              placeholder="km/h"
+                              onChange={(e) => handleEditSetChange(s.id, 'cardioSpeedKmh', e.target.value)}
+                              className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1 py-1.5 text-center font-mono text-surface-900 dark:text-surface-100 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              title="Speed (km/h)"
+                            />
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              step="0.1"
+                              min="0"
+                              value={s.cardioDurationMin ?? ''}
+                              placeholder="min"
+                              onChange={(e) => handleEditSetChange(s.id, 'cardioDurationMin', e.target.value)}
+                              className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1 py-1.5 text-center font-mono text-surface-900 dark:text-surface-100 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              title="Duration (minutes)"
+                            />
+                          </div>
+                        ) : cardio ? (
+                          <div className="col-span-8 sm:col-span-4">
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              step="0.1"
+                              min="0"
+                              value={s.cardioDurationMin ?? ''}
+                              placeholder="Duration (min)"
+                              onChange={(e) => handleEditSetChange(s.id, 'cardioDurationMin', e.target.value)}
+                              className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1.5 py-1.5 text-center font-mono text-surface-900 dark:text-surface-100 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              title="Duration (minutes)"
+                            />
+                          </div>
+                        ) : (
+                          <>
                         <div className="col-span-4 sm:col-span-2">
                           <input
                             type="number"
@@ -757,6 +973,8 @@ export const WorkoutHistoryTab: React.FC = () => {
                             title="Reps"
                           />
                         </div>
+                          </>
+                        )}
                         <div className="col-span-4 sm:col-span-3 flex items-center justify-end gap-1.5">
                           <button
                             type="button"
@@ -780,7 +998,8 @@ export const WorkoutHistoryTab: React.FC = () => {
                           </button>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 

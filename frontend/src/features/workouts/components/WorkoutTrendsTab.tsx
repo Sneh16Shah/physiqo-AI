@@ -91,9 +91,9 @@ const parseCardioSetMetrics = (set: RawSetItem) => {
 
 const formatPace = (speedKmh: number): string => {
   if (!speedKmh || speedKmh <= 0) return '—';
-  const totalMin = 60 / speedKmh;
-  const mins = Math.floor(totalMin);
-  const secs = Math.round((totalMin - mins) * 60);
+  const totalSec = Math.round(3600 / speedKmh);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
   return `${mins}:${secs.toString().padStart(2, '0')} /km`;
 };
 
