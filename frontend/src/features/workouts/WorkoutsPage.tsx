@@ -3,6 +3,7 @@ import { WorkoutPlansTab, WorkoutPlan } from './components/WorkoutPlansTab';
 import { ActiveSessionTab, ActiveSessionData } from './components/ActiveSessionTab';
 import { WorkoutHistoryTab } from './components/WorkoutHistoryTab';
 import { ExerciseLibraryTab, Exercise } from './components/ExerciseLibraryTab';
+import { WorkoutTrendsTab } from './components/WorkoutTrendsTab';
 import { workoutApi } from '../../api/workout.api';
 import { downloadWorkoutSummaryPdf } from '../../utils/workoutPdfReport';
 import { toast } from '../../stores/toastStore';
@@ -16,7 +17,7 @@ const parseTargetReps = (repsStr?: string): number => {
 };
 
 const WorkoutsPage: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'plans' | 'active' | 'history' | 'library'>('plans');
+  const [activeTab, setActiveTab] = useState<'plans' | 'active' | 'history' | 'trends' | 'library'>('plans');
   const [activeSession, setActiveSession] = useState<ActiveSessionData | null>(() => {
     try {
       const saved = localStorage.getItem(ACTIVE_SESSION_STORAGE_KEY);
@@ -221,6 +222,17 @@ const WorkoutsPage: React.FC = () => {
         </button>
 
         <button
+          onClick={() => setActiveTab('trends')}
+          className={`px-4 py-2 font-semibold text-xs rounded-xl whitespace-nowrap transition-all cursor-pointer ${
+            activeTab === 'trends'
+              ? 'bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100 shadow-md'
+              : 'text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100'
+          }`}
+        >
+          📈 Trends &amp; Cardio
+        </button>
+
+        <button
           onClick={() => setActiveTab('library')}
           className={`px-4 py-2 font-semibold text-xs rounded-xl whitespace-nowrap transition-all cursor-pointer ${
             activeTab === 'library'
@@ -245,6 +257,8 @@ const WorkoutsPage: React.FC = () => {
         )}
 
         {activeTab === 'history' && <WorkoutHistoryTab />}
+
+        {activeTab === 'trends' && <WorkoutTrendsTab />}
 
         {activeTab === 'library' && (
           <ExerciseLibraryTab onSelectForActiveSession={handleAddExerciseToActiveSession} />

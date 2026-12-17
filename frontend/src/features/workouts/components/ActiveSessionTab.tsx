@@ -12,13 +12,15 @@ export interface ActiveSet {
   reps: number | '';
   inclinePct?: number | '';
   speedKmh?: number | '';
+  distanceKm?: number | '';
   durationMinutes?: number | '';
   completed: boolean;
 }
 
-const getCardioKind = (name?: string): 'treadmill' | 'cycle' | 'step' | null => {
+const getCardioKind = (name?: string): 'treadmill' | 'runwalk' | 'cycle' | 'step' | null => {
   const n = (name || '').toLowerCase();
   if (n.includes('treadmill')) return 'treadmill';
+  if (/\b(run|running|jog|jogging|sprint|walk|walking)\b/.test(n)) return 'runwalk';
   if (n.includes('cycle') || n.includes('cycling') || n.includes('bike')) return 'cycle';
   if (n.includes('step up') || n.includes('step-up') || n.includes('step down') || n.includes('stair')) return 'step';
   return null;
@@ -136,7 +138,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
   const handleUpdateSet = (
     exerciseIdx: number,
     setIdx: number,
-    field: 'weightKg' | 'reps' | 'inclinePct' | 'speedKmh' | 'durationMinutes' | 'completed' | 'setType',
+    field: 'weightKg' | 'reps' | 'inclinePct' | 'speedKmh' | 'distanceKm' | 'durationMinutes' | 'completed' | 'setType',
     val: any
   ) => {
     if (!activeSession) return;
@@ -154,6 +156,23 @@ export const ActiveSessionTab: React.FC<Props> = ({
     } else {
       const parsed = parseFloat(val);
       targetSet[field] = Number.isNaN(parsed) ? '' : Math.max(0, parsed);
+    }
+
+    if (getCardioKind(targetEx.exerciseName) === 'runwalk') {
+      const dist = Number(targetSet.distanceKm) || 0;
+      const mins = Number(targetSet.durationMinutes) || 0;
+      const spd = Number(targetSet.speedKmh) || 0;
+      if (field === 'distanceKm' && dist > 0 && mins > 0) {
+        targetSet.speedKmh = Number((dist / (mins / 60)).toFixed(1));
+      } else if (field === 'speedKmh' && spd > 0 && mins > 0) {
+        targetSet.distanceKm = Number((spd * (mins / 60)).toFixed(2));
+      } else if (field === 'durationMinutes' && mins > 0) {
+        if (dist > 0) {
+          targetSet.speedKmh = Number((dist / (mins / 60)).toFixed(1));
+        } else if (spd > 0) {
+          targetSet.distanceKm = Number((spd * (mins / 60)).toFixed(2));
+        }
+      }
     }
 
     setActiveSession({
@@ -234,6 +253,10 @@ export const ActiveSessionTab: React.FC<Props> = ({
             const noteParts: string[] = [];
             if (cardio === 'treadmill') {
               if (s.inclinePct !== undefined && s.inclinePct !== '') noteParts.push(`Incline: ${s.inclinePct}%`);
+              if (s.speedKmh !== undefined && s.speedKmh !== '') noteParts.push(`Speed: ${s.speedKmh} km/h`);
+              if (s.durationMinutes !== undefined && s.durationMinutes !== '') noteParts.push(`Time: ${s.durationMinutes} min`);
+            } else if (cardio === 'runwalk') {
+              if (s.distanceKm !== undefined && s.distanceKm !== '') noteParts.push(`Distance: ${s.distanceKm} km`);
               if (s.speedKmh !== undefined && s.speedKmh !== '') noteParts.push(`Speed: ${s.speedKmh} km/h`);
               if (s.durationMinutes !== undefined && s.durationMinutes !== '') noteParts.push(`Time: ${s.durationMinutes} min`);
             } else if (cardio) {
@@ -402,6 +425,84 @@ export const ActiveSessionTab: React.FC<Props> = ({
                             inputMode="decimal"
                             min="0"
                             placeholder="20"
+                            value={set.durationMinutes ?? ''}
+                            onChange={(e) => handleUpdateSet(exIdx, setIdx, 'durationMinutes', e.target.value)}
+                            className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1 py-1.5 text-center text-surface-900 dark:text-surface-100 text-sm font-mono [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          />
+                          <div className="flex justify-center">
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateSet(exIdx, setIdx, 'completed', null)}
+                              className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs cursor-pointer ${
+                                set.completed
+                                  ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30'
+                                  : 'bg-surface-100 dark:bg-surface-800 text-surface-500'
+                              }`}
+                            >
+                              ✓
+                            </button>
+                          </div>
+                          <div className="flex justify-center">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSet(exIdx, setIdx)}
+                              className="px-1.5 py-1 rounded-lg bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-400 text-xs font-bold cursor-pointer"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </>
+                  );
+                }
+
+                if (cardio === 'runwalk') {
+                  return (
+                    <>
+                      <div className="grid grid-cols-[44px_1fr_1fr_1fr_36px_26px] gap-1.5 text-[10px] sm:text-[11px] font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider text-center border-b border-surface-200 dark:border-surface-800 pb-2">
+                        <div>Set</div>
+                        <div>km</div>
+                        <div>km/h</div>
+                        <div>Min</div>
+                        <div>Done</div>
+                        <div></div>
+                      </div>
+                      {exItem.sets.map((set, setIdx) => (
+                        <div
+                          key={setIdx}
+                          className={`grid grid-cols-[44px_1fr_1fr_1fr_36px_26px] gap-1.5 items-center p-1 rounded-xl transition-colors ${
+                            set.completed ? 'bg-emerald-500/10 border border-emerald-500/20' : ''
+                          }`}
+                        >
+                          <div className="text-center font-bold text-surface-600 dark:text-surface-300 text-sm font-mono">
+                            {set.setNumber}
+                          </div>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            step="0.1"
+                            min="0"
+                            placeholder="5.0"
+                            value={set.distanceKm ?? ''}
+                            onChange={(e) => handleUpdateSet(exIdx, setIdx, 'distanceKm', e.target.value)}
+                            className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1 py-1.5 text-center text-surface-900 dark:text-surface-100 text-sm font-mono [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          />
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            step="0.5"
+                            min="0"
+                            placeholder="8.0"
+                            value={set.speedKmh ?? ''}
+                            onChange={(e) => handleUpdateSet(exIdx, setIdx, 'speedKmh', e.target.value)}
+                            className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1 py-1.5 text-center text-surface-900 dark:text-surface-100 text-sm font-mono [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          />
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            placeholder="30"
                             value={set.durationMinutes ?? ''}
                             onChange={(e) => handleUpdateSet(exIdx, setIdx, 'durationMinutes', e.target.value)}
                             className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1 py-1.5 text-center text-surface-900 dark:text-surface-100 text-sm font-mono [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
