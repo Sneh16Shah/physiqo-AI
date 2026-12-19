@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -95,7 +96,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, err = tx.Exec(r.Context(),
-		`INSERT INTO user_profiles (id, user_id, name, created_at, updated_at)
+		`INSERT INTO user_profiles (id, user_id, display_name, created_at, updated_at)
 		 VALUES ($1, $2, $3, NOW(), NOW())`,
 		uuid.New(), userID, name,
 	)
@@ -139,12 +140,16 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var enabled bool
 	var name *string
 	err := h.Store.PG.QueryRow(r.Context(),
-		`SELECT u.id, u.password_hash, u.role, u.enabled, p.name
+		`SELECT u.id, u.password_hash, u.role, u.enabled, p.display_name
 		 FROM users u
 		 LEFT JOIN user_profiles p ON p.user_id = u.id
 		 WHERE u.email=$1 AND u.deleted_at IS NULL`,
 		email,
 	).Scan(&userID, &passwordHash, &role, &enabled, &name)
+
+	if err != nil && err != pgx.ErrNoRows {
+		log.Printf("login query error for %s: %v", email, err)
+	}
 
 	if err != nil || !enabled || bcrypt.CompareHashAndPassword([]byte(passwordHash), []byte(req.Password)) != nil {
 		failKey := "login_fail:" + email
@@ -201,7 +206,7 @@ func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request) {
 	var enabled bool
 	var name *string
 	err = h.Store.PG.QueryRow(r.Context(),
-		`SELECT u.email, u.role, u.enabled, p.name
+		`SELECT u.email, u.role, u.enabled, p.display_name
 		 FROM users u LEFT JOIN user_profiles p ON p.user_id = u.id
 		 WHERE u.id=$1 AND u.deleted_at IS NULL`,
 		uid,
@@ -246,14 +251,14 @@ func (h *AuthHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var email, role string
-	var name, fitnessGoal *string
-	var heightCm, currentWeightKg *float64
+	var displayName, dob, gender, activityLevel, fitnessGoal, unitPref, tz *string
+	var heightCm *float64
 	err := h.Store.PG.QueryRow(r.Context(),
-		`SELECT u.email, u.role, p.name, p.height_cm, p.current_weight_kg, p.fitness_goal
+		`SELECT u.email, u.role, p.display_name, p.date_of_birth::text, p.gender, p.height_cm, p.activity_level, p.fitness_goal, p.unit_preference, p.timezone
 		 FROM users u LEFT JOIN user_profiles p ON p.user_id = u.id
 		 WHERE u.id=$1`,
 		uid,
-	).Scan(&email, &role, &name, &heightCm, &currentWeightKg, &fitnessGoal)
+	).Scan(&email, &role, &displayName, &dob, &gender, &heightCm, &activityLevel, &fitnessGoal, &unitPref, &tz)
 	if err == pgx.ErrNoRows {
 		middleware.WriteError(w, http.StatusNotFound, "NOT_FOUND", "Profile not found")
 		return
@@ -263,13 +268,18 @@ func (h *AuthHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	middleware.WriteJSON(w, http.StatusOK, map[string]any{
-		"id":              uid,
-		"email":           email,
-		"role":            role,
-		"name":            name,
-		"heightCm":        heightCm,
-		"currentWeightKg": currentWeightKg,
-		"fitnessGoal":     fitnessGoal,
+		"id":             uid,
+		"email":          email,
+		"role":           role,
+		"name":           displayName,
+		"displayName":    displayName,
+		"dateOfBirth":    dob,
+		"gender":         gender,
+		"heightCm":       heightCm,
+		"activityLevel":  activityLevel,
+		"fitnessGoal":    fitnessGoal,
+		"unitPreference": unitPref,
+		"timezone":       tz,
 	})
 }
 
