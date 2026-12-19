@@ -22,16 +22,14 @@ services:
   - type: web
     name: physiqlab-backend
     runtime: docker
-    dockerfilePath: ./backend/Dockerfile
-    dockerContext: ./backend
+    dockerfilePath: ./backend-go/Dockerfile
+    dockerContext: ./backend-go
     region: singapore
     plan: free
     healthCheckPath: /actuator/health
     envVars:
       - key: SPRING_PROFILES_ACTIVE
         value: prod
-      - key: JAVA_TOOL_OPTIONS
-        value: -Xmx320m -Xms128m -XX:+UseSerialGC
       - key: SPRING_DATASOURCE_URL
         sync: false
       - key: POSTGRES_USER

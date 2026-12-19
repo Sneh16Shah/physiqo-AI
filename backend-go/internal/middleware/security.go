@@ -27,6 +27,21 @@ func UserIDFromContext(ctx context.Context) (uuid.UUID, bool) {
 	return v, ok
 }
 
+func RoleFromContext(ctx context.Context) string {
+	v, _ := ctx.Value(roleKey).(string)
+	return v
+}
+
+func RequireAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !strings.EqualFold(RoleFromContext(r.Context()), "ADMIN") {
+			WriteError(w, http.StatusForbidden, "FORBIDDEN", "Admin privileges required")
+			return
+		}
+		next(w, r)
+	}
+}
+
 func WriteJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -95,6 +110,9 @@ func RateLimit(rdb *redis.Client, next http.Handler) http.Handler {
 		if strings.HasPrefix(r.URL.Path, "/api/v1/auth/") {
 			bucket = "auth"
 			limit = 10
+		} else if strings.HasPrefix(r.URL.Path, "/api/v1/ai/") || strings.Contains(r.URL.Path, "/upload") {
+			bucket = "ai"
+			limit = 20
 		}
 
 		ip := clientIP(r)

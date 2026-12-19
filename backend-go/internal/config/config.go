@@ -17,6 +17,8 @@ type Config struct {
 	JWTSecret          string
 	CORSAllowedOrigins []string
 	CookieSecure       bool
+	AIServiceURL       string
+	AIServiceKey       string
 }
 
 var knownDevSecrets = map[string]bool{
@@ -49,6 +51,16 @@ func Load() (*Config, error) {
 		}
 	}
 
+	aiURL := strings.TrimSpace(getEnv("AI_SERVICE_URL", "http://ai-service:8000"))
+	if !strings.HasPrefix(aiURL, "http://") && !strings.HasPrefix(aiURL, "https://") {
+		if strings.HasSuffix(aiURL, ".onrender.com") {
+			aiURL = "https://" + aiURL
+		} else {
+			aiURL = "http://" + aiURL
+		}
+	}
+	aiURL = strings.TrimSuffix(strings.TrimSuffix(aiURL, "/"), "/api/v1")
+
 	return &Config{
 		Port:               port,
 		Profile:            profile,
@@ -60,6 +72,8 @@ func Load() (*Config, error) {
 		JWTSecret:          jwtSecret,
 		CORSAllowedOrigins: origins,
 		CookieSecure:       strings.EqualFold(getEnv("COOKIE_SECURE", "false"), "true") || profile == "prod",
+		AIServiceURL:       aiURL,
+		AIServiceKey:       getEnv("AI_SERVICE_KEY", "dev-service-key"),
 	}, nil
 }
 
