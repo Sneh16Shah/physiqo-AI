@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -124,11 +123,18 @@ func (h *AIHandler) AnalyzeProgress(w http.ResponseWriter, r *http.Request) {
 	}
 
 	conf := 0.8
-	if c, ok := aiRes["confidence"].(float64); ok && c > 0 {
+	if c, ok := aiRes["confidence_score"].(float64); ok && c > 0 {
+		conf = c
+	} else if c, ok := aiRes["confidence"].(float64); ok && c > 0 {
 		conf = c
 	}
 
-	if insights, ok := aiRes["insights"].([]any); ok {
+	sourceMap := aiRes
+	if dataMap, ok := aiRes["data"].(map[string]any); ok {
+		sourceMap = dataMap
+	}
+
+	if insights, ok := sourceMap["insights"].([]any); ok {
 		for _, item := range insights {
 			var content, insightType string
 			insightType = "PROGRESS"
@@ -136,14 +142,22 @@ func (h *AIHandler) AnalyzeProgress(w http.ResponseWriter, r *http.Request) {
 			case string:
 				content = v
 			case map[string]any:
-				if t, ok := v["type"].(string); ok && t != "" {
+				if t, ok := v["insight_type"].(string); ok && t != "" {
+					insightType = strings.ToUpper(t)
+				} else if t, ok := v["type"].(string); ok && t != "" {
+					insightType = strings.ToUpper(t)
+				} else if t, ok := v["category"].(string); ok && t != "" {
 					insightType = strings.ToUpper(t)
 				}
-				if c, ok := v["content"].(string); ok {
+				if c, ok := v["content"].(string); ok && c != "" {
 					content = c
-				} else if c, ok := v["message"].(string); ok {
+				} else if c, ok := v["message"].(string); ok && c != "" {
 					content = c
-				} else if c, ok := v["summary"].(string); ok {
+				} else if c, ok := v["summary"].(string); ok && c != "" {
+					content = c
+				} else if c, ok := v["description"].(string); ok && c != "" {
+					content = c
+				} else if c, ok := v["text"].(string); ok && c != "" {
 					content = c
 				}
 			}
@@ -196,10 +210,7 @@ func (h *AIHandler) EstimateMeal(w http.ResponseWriter, r *http.Request) {
 	}
 
 	reqID := uuid.New()
-	aiRes, _, err := h.AI.PostJSON(r.Context(), "/api/v1/vision/estimate-meal", reqID, map[string]any{
-		"image_base64": base64.StdEncoding.EncodeToString(fileBytes),
-		"mime_type":    contentType,
-	})
+	aiRes, _, err := h.AI.PostMultipartFile(r.Context(), "/api/v1/estimation/meal", reqID, header.Filename, contentType, fileBytes)
 	if err != nil {
 		middleware.WriteError(w, http.StatusBadGateway, "AI_SERVICE_UNAVAILABLE", "AI meal estimation failed: "+err.Error())
 		return

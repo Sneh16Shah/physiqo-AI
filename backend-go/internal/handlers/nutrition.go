@@ -207,8 +207,11 @@ func (h *NutritionHandler) loadMealDTO(ctx context.Context, mealID uuid.UUID, ui
 
 	rows, err := h.Store.PG.Query(ctx,
 		`SELECT mi.id, COALESCE(mi.quantity, mi.servings, 1.0),
-		        f.id, f.name, COALESCE(f.serving_label, f.serving_unit, 'g'),
-		        COALESCE(f.calories_kcal, f.calories, 0), f.protein_g, f.carbs_g, f.fat_g
+		        f.id, f.name, f.brand,
+		        COALESCE(f.serving_size_g, f.serving_size, 100),
+		        COALESCE(f.serving_label, f.serving_unit, 'g'),
+		        COALESCE(f.calories_kcal, f.calories, 0), f.protein_g, f.carbs_g, f.fat_g,
+		        COALESCE(f.dietary_type, 'VEG')
 		 FROM meal_items mi
 		 JOIN foods f ON f.id = mi.food_id
 		 WHERE mi.meal_id=$1
@@ -224,9 +227,10 @@ func (h *NutritionHandler) loadMealDTO(ctx context.Context, mealID uuid.UUID, ui
 	var totCal, totPro, totCarb, totFat float64
 	for rows.Next() {
 		var itemID, foodID uuid.UUID
-		var qty, cal, pro, carb, fat float64
-		var fName, sLabel string
-		if err := rows.Scan(&itemID, &qty, &foodID, &fName, &sLabel, &cal, &pro, &carb, &fat); err == nil {
+		var qty, sSize, cal, pro, carb, fat float64
+		var fName, sLabel, dietType string
+		var brand *string
+		if err := rows.Scan(&itemID, &qty, &foodID, &fName, &brand, &sSize, &sLabel, &cal, &pro, &carb, &fat, &dietType); err == nil {
 			iCal := math.Round(cal*qty*10) / 10
 			iPro := math.Round(pro*qty*10) / 10
 			iCarb := math.Round(carb*qty*10) / 10
@@ -239,18 +243,22 @@ func (h *NutritionHandler) loadMealDTO(ctx context.Context, mealID uuid.UUID, ui
 				"id":           itemID,
 				"foodId":       foodID,
 				"foodName":     fName,
+				"brand":        brand,
+				"servingSizeG": sSize,
 				"servingLabel": sLabel,
 				"quantity":     qty,
-				"calories":     iCal,
-				"protein":      iPro,
-				"carbs":        iCarb,
-				"fat":          iFat,
+				"caloriesKcal": iCal,
+				"proteinG":     iPro,
+				"carbsG":       iCarb,
+				"fatG":         iFat,
+				"dietaryType":  dietType,
 			})
 		}
 	}
 
 	return map[string]any{
 		"id":       mealID,
+		"userId":   uid,
 		"mealType": mType,
 		"mealDate": mDate,
 		"mealTime": mTime,
@@ -577,16 +585,25 @@ func (h *NutritionHandler) GetDailySummary(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
+	mealSummaries := []map[string]any{}
+	for mt, vals := range mealBreakdown {
+		mealSummaries = append(mealSummaries, map[string]any{
+			"mealType": mt,
+			"calories": math.Round(vals["calories"]*10) / 10,
+			"protein":  math.Round(vals["protein"]*10) / 10,
+			"carbs":    math.Round(vals["carbs"]*10) / 10,
+			"fat":      math.Round(vals["fat"]*10) / 10,
+		})
+	}
+
 	middleware.WriteJSON(w, http.StatusOK, map[string]any{
-		"date": qDate,
-		"totals": map[string]any{
-			"calories": math.Round(totCal*10) / 10,
-			"protein":  math.Round(totPro*10) / 10,
-			"carbs":    math.Round(totCarb*10) / 10,
-			"fat":      math.Round(totFat*10) / 10,
-		},
-		"byMealType": mealBreakdown,
-		"goal":       goalMap,
+		"date":          qDate,
+		"totalCalories": math.Round(totCal*10) / 10,
+		"totalProtein":  math.Round(totPro*10) / 10,
+		"totalCarbs":    math.Round(totCarb*10) / 10,
+		"totalFat":      math.Round(totFat*10) / 10,
+		"goal":          goalMap,
+		"meals":         mealSummaries,
 	})
 }
 

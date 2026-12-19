@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"time"
 
 	"github.com/google/uuid"
@@ -51,6 +53,61 @@ func (c *AIClient) PostJSON(ctx context.Context, path string, requestID uuid.UUI
 		return nil, resp.StatusCode, err
 	}
 
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, resp.StatusCode, fmt.Errorf("%d %s: %s", resp.StatusCode, http.StatusText(resp.StatusCode), string(bodyBytes))
+	}
+
+	var parsed map[string]any
+	if err := json.Unmarshal(bodyBytes, &parsed); err != nil {
+		return nil, resp.StatusCode, err
+	}
+	return parsed, resp.StatusCode, nil
+}
+
+func (c *AIClient) PostMultipartFile(ctx context.Context, path string, requestID uuid.UUID, filename, contentType string, fileBytes []byte) (map[string]any, int, error) {
+	var buf bytes.Buffer
+	writer := multipart.NewWriter(&buf)
+
+	if filename == "" {
+		filename = "upload.jpg"
+	}
+	if contentType == "" {
+		contentType = "image/jpeg"
+	}
+
+	h := make(textproto.MIMEHeader)
+	h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, filename))
+	h.Set("Content-Type", contentType)
+
+	part, err := writer.CreatePart(h)
+	if err != nil {
+		return nil, 0, err
+	}
+	if _, err := part.Write(fileBytes); err != nil {
+		return nil, 0, err
+	}
+	if err := writer.Close(); err != nil {
+		return nil, 0, err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Cfg.AIServiceURL+path, &buf)
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("X-Service-Key", c.Cfg.AIServiceKey)
+	req.Header.Set("X-Request-Id", requestID.String())
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, resp.StatusCode, err
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, resp.StatusCode, fmt.Errorf("%d %s: %s", resp.StatusCode, http.StatusText(resp.StatusCode), string(bodyBytes))
 	}

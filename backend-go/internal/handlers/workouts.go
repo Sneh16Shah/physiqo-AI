@@ -623,6 +623,7 @@ func (h *WorkoutHandler) UpdatePlan(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if body.Days != nil {
+		_, _ = tx.Exec(r.Context(), `UPDATE workout_sessions SET day_id = NULL WHERE day_id IN (SELECT id FROM workout_days WHERE plan_id=$1)`, planID)
 		_, _ = tx.Exec(r.Context(), `DELETE FROM workout_exercises WHERE day_id IN (SELECT id FROM workout_days WHERE plan_id=$1)`, planID)
 		_, _ = tx.Exec(r.Context(), `DELETE FROM workout_days WHERE plan_id=$1`, planID)
 		if err := h.insertPlanDays(r.Context(), tx, planID, body.Days); err != nil {
@@ -657,6 +658,7 @@ func (h *WorkoutHandler) DeletePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
+	_, _ = tx.Exec(r.Context(), `UPDATE workout_sessions SET plan_id = NULL, day_id = NULL WHERE plan_id=$1`, planID)
 	_, _ = tx.Exec(r.Context(), `DELETE FROM workout_exercises WHERE day_id IN (SELECT id FROM workout_days WHERE plan_id=$1)`, planID)
 	_, _ = tx.Exec(r.Context(), `DELETE FROM workout_days WHERE plan_id=$1`, planID)
 	tag, err := tx.Exec(r.Context(), `DELETE FROM workout_plans WHERE id=$1 AND user_id=$2`, planID, uid)
