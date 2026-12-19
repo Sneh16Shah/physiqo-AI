@@ -19,6 +19,9 @@ type Config struct {
 	CookieSecure       bool
 	AIServiceURL       string
 	AIServiceKey       string
+	FrontendURL        string
+	ResendAPIKey       string
+	EmailFrom          string
 }
 
 var knownDevSecrets = map[string]bool{
@@ -74,6 +77,9 @@ func Load() (*Config, error) {
 		CookieSecure:       strings.EqualFold(getEnv("COOKIE_SECURE", "false"), "true") || profile == "prod",
 		AIServiceURL:       aiURL,
 		AIServiceKey:       getEnv("AI_SERVICE_KEY", "dev-service-key"),
+		FrontendURL:        strings.TrimSuffix(getEnv("FRONTEND_URL", "https://physiqlab.snehdev.workers.dev"), "/"),
+		ResendAPIKey:       strings.TrimSpace(os.Getenv("RESEND_API_KEY")),
+		EmailFrom:          getEnv("EMAIL_FROM", "PhysiqLab <onboarding@resend.dev>"),
 	}, nil
 }
 

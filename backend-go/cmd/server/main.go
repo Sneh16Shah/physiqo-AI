@@ -51,6 +51,10 @@ func main() {
 	mux.HandleFunc("POST /api/v1/auth/login", authH.Login)
 	mux.HandleFunc("POST /api/v1/auth/refresh", authH.Refresh)
 	mux.HandleFunc("POST /api/v1/auth/logout", authH.Logout)
+	mux.HandleFunc("GET /api/v1/auth/me", middleware.RequireAuth(tm, authH.GetMe))
+	mux.HandleFunc("POST /api/v1/auth/change-password", middleware.RequireAuth(tm, authH.ChangePassword))
+	mux.HandleFunc("POST /api/v1/auth/forgot-password", authH.ForgotPassword)
+	mux.HandleFunc("POST /api/v1/auth/reset-password", authH.ResetPassword)
 	mux.HandleFunc("GET /api/v1/profile", middleware.RequireAuth(tm, authH.GetProfile))
 	mux.HandleFunc("PUT /api/v1/profile", middleware.RequireAuth(tm, authH.UpdateProfile))
 

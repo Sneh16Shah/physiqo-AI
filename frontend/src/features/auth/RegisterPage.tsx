@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { authApi } from '../../api/auth.api';
 import { useNavigate, Link } from 'react-router-dom';
 import { toast } from '../../stores/toastStore';
+import { PasswordInput } from '../../components/PasswordInput';
 
 const registerSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
@@ -92,11 +93,12 @@ const RegisterPage: React.FC = () => {
           </div>
           <div>
             <label className="mb-1 block text-sm font-medium text-surface-700 dark:text-surface-300">Password</label>
-            <input
-              type="password"
+            <PasswordInput
               {...register('password')}
               className="input-field"
+              autoComplete="new-password"
               placeholder="At least 8 characters"
+              revealDurationSeconds={7}
             />
             {errors.password && <p className="mt-1 text-xs text-red-500">{errors.password.message}</p>}
           </div>

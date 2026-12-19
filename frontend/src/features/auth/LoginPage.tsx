@@ -1,12 +1,13 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuthStore } from '../../stores/authStore';
 import { authApi } from '../../api/auth.api';
 import { profileApi } from '../../api/profile.api';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { toast } from '../../stores/toastStore';
+import { PasswordInput } from '../../components/PasswordInput';
 
 const loginSchema = z.object({
   email: z.string().email('Please enter a valid email address'),
@@ -17,6 +18,7 @@ type LoginForm = z.infer<typeof loginSchema>;
 
 const LoginPage: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const setAuth = useAuthStore((state) => state.setAuth);
   const [apiError, setApiError] = useState<string | null>(null);
 
@@ -27,6 +29,18 @@ const LoginPage: React.FC = () => {
   const [resetToken, setResetToken] = useState('');
   const [resetNewPassword, setResetNewPassword] = useState('');
   const [resetSubmitting, setResetSubmitting] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const tokenFromUrl = params.get('resetToken');
+    if (tokenFromUrl && tokenFromUrl.trim().length >= 20) {
+      setResetToken(tokenFromUrl.trim());
+      setResetStep('confirm');
+      setIsResetModalOpen(true);
+      // Remove token from URL bar & history immediately to prevent referrer leakage
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+  }, [location.search]);
 
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
@@ -178,11 +192,11 @@ const LoginPage: React.FC = () => {
                 Forgot password?
               </button>
             </div>
-            <input
-              type="password"
+            <PasswordInput
               {...register('password')}
               className="input-field"
               placeholder="••••••••"
+              revealDurationSeconds={7}
             />
             {errors.password && <p className="mt-1 text-xs text-red-500">{errors.password.message}</p>}
           </div>
@@ -259,14 +273,16 @@ const LoginPage: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-surface-700 dark:text-surface-300 mb-1">New Password</label>
-                  <input
-                    type="password"
+                  <PasswordInput
                     required
                     minLength={8}
+                    maxLength={72}
+                    autoComplete="new-password"
                     value={resetNewPassword}
                     onChange={(e) => setResetNewPassword(e.target.value)}
                     placeholder="Minimum 8 characters"
                     className="input-field"
+                    revealDurationSeconds={7}
                   />
                 </div>
                 <div className="flex justify-between items-center pt-1">

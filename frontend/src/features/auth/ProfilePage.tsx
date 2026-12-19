@@ -5,6 +5,7 @@ import { profileApi } from '../../api/profile.api';
 import { authApi } from '../../api/auth.api';
 import apiClient from '../../api/client';
 import { toast } from '../../stores/toastStore';
+import { PasswordInput } from '../../components/PasswordInput';
 
 interface ProfileFormValues {
   displayName: string;
@@ -416,38 +417,43 @@ const ProfilePage: React.FC = () => {
               <label className="block text-xs font-semibold text-surface-600 dark:text-surface-300 uppercase tracking-wider mb-1.5">
                 Current Password
               </label>
-              <input
-                type="password"
+              <PasswordInput
                 required
+                autoComplete="current-password"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 className="input-field"
+                revealDurationSeconds={7}
               />
             </div>
             <div>
               <label className="block text-xs font-semibold text-surface-600 dark:text-surface-300 uppercase tracking-wider mb-1.5">
                 New Password
               </label>
-              <input
-                type="password"
+              <PasswordInput
                 required
                 minLength={8}
+                maxLength={72}
+                autoComplete="new-password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 className="input-field"
+                revealDurationSeconds={7}
               />
             </div>
             <div>
               <label className="block text-xs font-semibold text-surface-600 dark:text-surface-300 uppercase tracking-wider mb-1.5">
                 Confirm New Password
               </label>
-              <input
-                type="password"
+              <PasswordInput
                 required
                 minLength={8}
+                maxLength={72}
+                autoComplete="new-password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 className="input-field"
+                revealDurationSeconds={7}
               />
             </div>
           </div>

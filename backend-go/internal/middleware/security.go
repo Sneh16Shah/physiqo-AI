@@ -61,7 +61,12 @@ func SecurityAndCORS(cfg *config.Config, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("X-XSS-Protection", "0")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+		if cfg.CookieSecure {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
 
 		origin := r.Header.Get("Origin")
 		if origin != "" && slices.Contains(cfg.CORSAllowedOrigins, origin) {
@@ -107,7 +112,10 @@ func RateLimit(rdb *redis.Client, next http.Handler) http.Handler {
 		bucket := "general"
 		limit := int64(100)
 		window := time.Minute
-		if strings.HasPrefix(r.URL.Path, "/api/v1/auth/") {
+		if strings.HasPrefix(r.URL.Path, "/api/v1/auth/forgot-password") || strings.HasPrefix(r.URL.Path, "/api/v1/auth/reset-password") {
+			bucket = "pwd_reset"
+			limit = 5
+		} else if strings.HasPrefix(r.URL.Path, "/api/v1/auth/") {
 			bucket = "auth"
 			limit = 10
 		} else if strings.HasPrefix(r.URL.Path, "/api/v1/ai/") || strings.Contains(r.URL.Path, "/upload") {

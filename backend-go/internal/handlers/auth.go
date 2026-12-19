@@ -1,14 +1,19 @@
 package handlers
 
 import (
+	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"html"
+	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -24,8 +29,10 @@ import (
 const (
 	refreshCookieName = "physiqo_refresh_token"
 	refreshTTL        = 7 * 24 * time.Hour
+	resetTokenTTL     = 30 * time.Minute
 	maxLoginFailures  = 5
 	lockoutTTL        = 15 * time.Minute
+	maxAuthBodyBytes  = 8192
 )
 
 type AuthHandler struct {
@@ -49,16 +56,27 @@ type refreshReq struct {
 	RefreshToken string `json:"refreshToken"`
 }
 
+func decodeLimitedJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxAuthBodyBytes)
+	dec := json.NewDecoder(r.Body)
+	return dec.Decode(dst)
+}
+
+func validPassword(pw string) bool {
+	l := len([]byte(pw))
+	return l >= 8 && l <= 72
+}
+
 func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	var req registerReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeLimitedJSON(w, r, &req); err != nil {
 		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid JSON payload")
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	name := strings.TrimSpace(req.Name)
-	if !strings.Contains(email, "@") || len(req.Password) < 8 || len(name) < 2 {
-		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Valid name, email, and 8+ char password are required")
+	if !strings.Contains(email, "@") || len(email) > 254 || !validPassword(req.Password) || len(name) < 2 || len(name) > 100 {
+		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Valid name, email, and 8-72 byte password are required")
 		return
 	}
 
@@ -119,13 +137,13 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var req loginReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeLimitedJSON(w, r, &req); err != nil {
 		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid JSON payload")
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(req.Email))
-	if email == "" || req.Password == "" {
-		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Email and password are required")
+	if email == "" || req.Password == "" || len([]byte(req.Password)) > 72 {
+		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Email and valid password are required")
 		return
 	}
 
@@ -148,7 +166,9 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	).Scan(&userID, &passwordHash, &role, &enabled, &name)
 
 	if err != nil && err != pgx.ErrNoRows {
-		log.Printf("login query error for %s: %v", email, err)
+		log.Printf("login query error: %v", err)
+		middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Database error")
+		return
 	}
 
 	if err != nil || !enabled || bcrypt.CompareHashAndPassword([]byte(passwordHash), []byte(req.Password)) != nil {
@@ -189,12 +209,12 @@ func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request) {
 
 	hash := sha256Hex(rawToken)
 	key := "refresh_token:" + hash
-	userIDStr, err := h.Store.Redis.Get(r.Context(), key).Result()
-	if err != nil {
+	userIDStr, err := h.Store.Redis.GetDel(r.Context(), key).Result()
+	if err != nil || userIDStr == "" {
 		middleware.WriteError(w, http.StatusUnauthorized, "AUTH_TOKEN_INVALID", "Invalid or expired refresh token")
 		return
 	}
-	_ = h.Store.Redis.Del(r.Context(), key).Err()
+	_ = h.Store.Redis.SRem(r.Context(), "user_refresh:"+userIDStr, hash).Err()
 
 	uid, err := uuid.Parse(userIDStr)
 	if err != nil {
@@ -230,7 +250,10 @@ func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request) {
 
 func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 	if raw := h.extractRefreshToken(r); raw != "" {
-		_ = h.Store.Redis.Del(r.Context(), "refresh_token:"+sha256Hex(raw)).Err()
+		hash := sha256Hex(raw)
+		if uidStr, err := h.Store.Redis.GetDel(r.Context(), "refresh_token:"+hash).Result(); err == nil && uidStr != "" {
+			_ = h.Store.Redis.SRem(r.Context(), "user_refresh:"+uidStr, hash).Err()
+		}
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     refreshCookieName,
@@ -242,6 +265,241 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   -1,
 	})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *AuthHandler) GetMe(w http.ResponseWriter, r *http.Request) {
+	uid, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		middleware.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Missing user context")
+		return
+	}
+	var email, role string
+	var emailVerified bool
+	var name *string
+	err := h.Store.PG.QueryRow(r.Context(),
+		`SELECT u.email, u.role, u.email_verified, p.display_name
+		 FROM users u LEFT JOIN user_profiles p ON p.user_id = u.id
+		 WHERE u.id=$1 AND u.deleted_at IS NULL`,
+		uid,
+	).Scan(&email, &role, &emailVerified, &name)
+	if err != nil {
+		middleware.WriteError(w, http.StatusNotFound, "NOT_FOUND", "User not found")
+		return
+	}
+	middleware.WriteJSON(w, http.StatusOK, map[string]any{
+		"id":            uid,
+		"email":         email,
+		"role":          role,
+		"name":          name,
+		"emailVerified": emailVerified,
+	})
+}
+
+func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
+	uid, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		middleware.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Missing user context")
+		return
+	}
+	var req struct {
+		CurrentPassword string `json:"currentPassword"`
+		NewPassword     string `json:"newPassword"`
+	}
+	if err := decodeLimitedJSON(w, r, &req); err != nil {
+		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid JSON payload")
+		return
+	}
+	if !validPassword(req.NewPassword) {
+		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "New password must be between 8 and 72 bytes")
+		return
+	}
+
+	var currentHash string
+	var enabled bool
+	err := h.Store.PG.QueryRow(r.Context(),
+		`SELECT password_hash, enabled FROM users WHERE id=$1 AND deleted_at IS NULL`,
+		uid,
+	).Scan(&currentHash, &enabled)
+	if err != nil || !enabled {
+		middleware.WriteError(w, http.StatusUnauthorized, "AUTH_ACCOUNT_DISABLED", "Account unavailable")
+		return
+	}
+	if bcrypt.CompareHashAndPassword([]byte(currentHash), []byte(req.CurrentPassword)) != nil {
+		middleware.WriteError(w, http.StatusUnauthorized, "AUTH_INVALID_CREDENTIALS", "Current password does not match")
+		return
+	}
+
+	newHash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+	if err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Password hashing failed")
+		return
+	}
+	if _, err := h.Store.PG.Exec(r.Context(), `UPDATE users SET password_hash=$1, updated_at=NOW() WHERE id=$2`, string(newHash), uid); err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update password")
+		return
+	}
+	h.revokeAllUserRefreshTokens(r.Context(), uid.String())
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *AuthHandler) ForgotPassword(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Email string `json:"email"`
+	}
+	if err := decodeLimitedJSON(w, r, &req); err != nil {
+		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid JSON payload")
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	if !strings.Contains(email, "@") || len(email) > 254 {
+		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Please provide a valid email address")
+		return
+	}
+
+	// Always return the same generic message to prevent email enumeration
+	genericResp := map[string]any{
+		"message": "If an account exists for that email, a password reset link has been sent.",
+	}
+
+	var userID uuid.UUID
+	var enabled bool
+	err := h.Store.PG.QueryRow(r.Context(),
+		`SELECT id, enabled FROM users WHERE email=$1 AND deleted_at IS NULL`,
+		email,
+	).Scan(&userID, &enabled)
+	if err != nil || !enabled {
+		middleware.WriteJSON(w, http.StatusOK, genericResp)
+		return
+	}
+
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		middleware.WriteJSON(w, http.StatusOK, genericResp)
+		return
+	}
+	rawToken := base64.RawURLEncoding.EncodeToString(buf)
+	tokenHash := sha256Hex(rawToken)
+	if err := h.Store.Redis.Set(r.Context(), "pwd_reset:"+tokenHash, userID.String(), resetTokenTTL).Err(); err != nil {
+		log.Printf("failed to store reset token in redis: %v", err)
+		middleware.WriteJSON(w, http.StatusOK, genericResp)
+		return
+	}
+
+	if h.Cfg.ResendAPIKey != "" {
+		resetLink := fmt.Sprintf("%s/login?resetToken=%s", h.Cfg.FrontendURL, url.QueryEscape(rawToken))
+		if err := h.sendResetEmail(r.Context(), email, resetLink, rawToken); err != nil {
+			log.Printf("failed to send password reset email: %v", err)
+		}
+	} else if h.Cfg.Profile == "dev" {
+		log.Printf("[DEV ONLY] Password reset token for %s: %s", email, rawToken)
+	} else {
+		log.Printf("password reset requested for user %s, but RESEND_API_KEY is not configured", userID)
+	}
+
+	middleware.WriteJSON(w, http.StatusOK, genericResp)
+}
+
+func (h *AuthHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Token       string `json:"token"`
+		NewPassword string `json:"newPassword"`
+	}
+	if err := decodeLimitedJSON(w, r, &req); err != nil {
+		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid JSON payload")
+		return
+	}
+	rawToken := strings.TrimSpace(req.Token)
+	if len(rawToken) < 20 || len(rawToken) > 128 {
+		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid reset token format")
+		return
+	}
+	if !validPassword(req.NewPassword) {
+		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "New password must be between 8 and 72 bytes")
+		return
+	}
+
+	tokenHash := sha256Hex(rawToken)
+	userIDStr, err := h.Store.Redis.GetDel(r.Context(), "pwd_reset:"+tokenHash).Result()
+	if err != nil || userIDStr == "" {
+		middleware.WriteError(w, http.StatusUnauthorized, "AUTH_TOKEN_INVALID", "Invalid or expired password reset token")
+		return
+	}
+
+	uid, err := uuid.Parse(userIDStr)
+	if err != nil {
+		middleware.WriteError(w, http.StatusUnauthorized, "AUTH_TOKEN_INVALID", "Invalid password reset token")
+		return
+	}
+
+	var email string
+	var enabled bool
+	err = h.Store.PG.QueryRow(r.Context(),
+		`SELECT email, enabled FROM users WHERE id=$1 AND deleted_at IS NULL`,
+		uid,
+	).Scan(&email, &enabled)
+	if err != nil || !enabled {
+		middleware.WriteError(w, http.StatusUnauthorized, "AUTH_ACCOUNT_DISABLED", "Account is unavailable")
+		return
+	}
+
+	newHash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+	if err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Password hashing failed")
+		return
+	}
+
+	if _, err := h.Store.PG.Exec(r.Context(), `UPDATE users SET password_hash=$1, updated_at=NOW() WHERE id=$2`, string(newHash), uid); err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to reset password")
+		return
+	}
+
+	_ = h.Store.Redis.Del(r.Context(), "login_fail:"+email, "login_lock:"+email).Err()
+	h.revokeAllUserRefreshTokens(r.Context(), uid.String())
+
+	middleware.WriteJSON(w, http.StatusOK, map[string]any{"message": "Password reset successfully."})
+}
+
+func (h *AuthHandler) sendResetEmail(ctx context.Context, toEmail, resetLink, rawToken string) error {
+	escapedLink := html.EscapeString(resetLink)
+	escapedToken := html.EscapeString(rawToken)
+	body := map[string]any{
+		"from":    h.Cfg.EmailFrom,
+		"to":      []string{toEmail},
+		"subject": "Reset your PhysiqLab password",
+		"html": fmt.Sprintf(
+			`<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;">
+				<h2 style="margin:0 0 12px;">Reset your PhysiqLab password</h2>
+				<p>Click the button below to choose a new password. This link expires in 30 minutes and can only be used once.</p>
+				<p style="margin:24px 0;"><a href="%s" style="background:#059669;color:#ffffff;padding:12px 20px;text-decoration:none;border-radius:8px;font-weight:bold;">Reset Password</a></p>
+				<p style="font-size:12px;color:#555;">Or paste this single-use token in the app:</p>
+				<pre style="background:#f3f4f6;padding:10px;border-radius:6px;font-size:12px;overflow-x:auto;">%s</pre>
+				<p style="font-size:12px;color:#888;">If you didn't request this, you can safely ignore this email.</p>
+			</div>`,
+			escapedLink, escapedToken,
+		),
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.resend.com/emails", bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+h.Cfg.ResendAPIKey)
+	req.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("resend returned status %d", resp.StatusCode)
+	}
+	return nil
 }
 
 func (h *AuthHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
@@ -293,11 +551,26 @@ func (h *AuthHandler) issueTokens(r *http.Request, userID uuid.UUID, email, role
 		return "", "", err
 	}
 	refreshToken := base64.RawURLEncoding.EncodeToString(buf)
-	key := "refresh_token:" + sha256Hex(refreshToken)
+	hash := sha256Hex(refreshToken)
+	key := "refresh_token:" + hash
 	if err := h.Store.Redis.Set(r.Context(), key, userID.String(), refreshTTL).Err(); err != nil {
 		return "", "", fmt.Errorf("store refresh token: %w", err)
 	}
+	userSetKey := "user_refresh:" + userID.String()
+	_ = h.Store.Redis.SAdd(r.Context(), userSetKey, hash).Err()
+	_ = h.Store.Redis.Expire(r.Context(), userSetKey, refreshTTL).Err()
 	return accessToken, refreshToken, nil
+}
+
+func (h *AuthHandler) revokeAllUserRefreshTokens(ctx context.Context, userIDStr string) {
+	userSetKey := "user_refresh:" + userIDStr
+	hashes, err := h.Store.Redis.SMembers(ctx, userSetKey).Result()
+	if err == nil {
+		for _, hVal := range hashes {
+			_ = h.Store.Redis.Del(ctx, "refresh_token:"+hVal).Err()
+		}
+	}
+	_ = h.Store.Redis.Del(ctx, userSetKey).Err()
 }
 
 func (h *AuthHandler) writeAuthResponse(
@@ -339,7 +612,7 @@ func (h *AuthHandler) extractRefreshToken(r *http.Request) string {
 		return strings.TrimSpace(c.Value)
 	}
 	var req refreshReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err == nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxAuthBodyBytes)).Decode(&req); err == nil {
 		return strings.TrimSpace(req.RefreshToken)
 	}
 	return ""
