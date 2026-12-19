@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"io"
+	"log"
 	"math"
 	"net/http"
 	"strconv"
@@ -174,29 +174,9 @@ func (h *BodyCompHandler) UploadAndExtractReport(w http.ResponseWriter, r *http.
 		middleware.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Missing user context")
 		return
 	}
-	if err := r.ParseMultipartForm(16 << 20); err != nil {
-		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid multipart upload")
-		return
-	}
-	file, header, err := r.FormFile("file")
-	if err != nil {
-		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Please upload a non-empty scan image")
-		return
-	}
-	defer file.Close()
-
-	fileBytes, err := io.ReadAll(io.LimitReader(file, 16<<20))
-	if err != nil || len(fileBytes) == 0 {
-		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Uploaded scan image has no content")
-		return
-	}
-
-	contentType := header.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = http.DetectContentType(fileBytes)
-	}
-	if !strings.HasPrefix(contentType, "image/") {
-		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Only image scans (JPEG, PNG, WEBP) are supported")
+	fileBytes, contentType, _, uploadErr := readValidatedImageUpload(w, r)
+	if uploadErr != nil {
+		middleware.WriteError(w, uploadErr.status, uploadErr.code, uploadErr.message)
 		return
 	}
 
@@ -219,7 +199,8 @@ func (h *BodyCompHandler) UploadAndExtractReport(w http.ResponseWriter, r *http.
 
 	aiRes, _, err := h.AI.PostJSON(r.Context(), "/api/v1/ocr/scan", reqID, aiPayload)
 	if err != nil {
-		middleware.WriteError(w, http.StatusBadGateway, "AI_SERVICE_UNAVAILABLE", "AI OCR service failed: "+err.Error())
+		log.Printf("AI OCR request failed [requestId=%s]: %v", reqID, err)
+		middleware.WriteError(w, http.StatusBadGateway, "AI_SERVICE_UNAVAILABLE", "AI OCR service is temporarily unavailable. Please try again.")
 		return
 	}
 

@@ -102,6 +102,17 @@ func RequireAuth(tm *auth.TokenManager, next http.HandlerFunc) http.HandlerFunc 
 	}
 }
 
+// Atomic INCR + EXPIRE Lua script so keys can never be left without a TTL.
+var rateLimitLua = redis.NewScript(`
+local current = redis.call("INCR", KEYS[1])
+if current == 1 then
+  redis.call("EXPIRE", KEYS[1], ARGV[1])
+elseif redis.call("TTL", KEYS[1]) == -1 then
+  redis.call("EXPIRE", KEYS[1], ARGV[1])
+end
+return current
+`)
+
 func RateLimit(rdb *redis.Client, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if rdb == nil || strings.HasPrefix(r.URL.Path, "/actuator/health") || r.URL.Path == "/health" {
@@ -111,7 +122,7 @@ func RateLimit(rdb *redis.Client, next http.Handler) http.Handler {
 
 		bucket := "general"
 		limit := int64(100)
-		window := time.Minute
+		windowSec := 60
 		if strings.HasPrefix(r.URL.Path, "/api/v1/auth/forgot-password") || strings.HasPrefix(r.URL.Path, "/api/v1/auth/reset-password") {
 			bucket = "pwd_reset"
 			limit = 5
@@ -128,15 +139,10 @@ func RateLimit(rdb *redis.Client, next http.Handler) http.Handler {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 
-		count, err := rdb.Incr(ctx, key).Result()
-		if err == nil {
-			if count == 1 {
-				_ = rdb.Expire(ctx, key, window).Err()
-			}
-			if count > limit {
-				WriteError(w, http.StatusTooManyRequests, "RATE_LIMIT_EXCEEDED", "Too many requests. Please slow down.")
-				return
-			}
+		count, err := rateLimitLua.Run(ctx, rdb, []string{key}, windowSec).Int64()
+		if err == nil && count > limit {
+			WriteError(w, http.StatusTooManyRequests, "RATE_LIMIT_EXCEEDED", "Too many requests. Please slow down.")
+			return
 		}
 
 		next.ServeHTTP(w, r)
@@ -144,12 +150,16 @@ func RateLimit(rdb *redis.Client, next http.Handler) http.Handler {
 }
 
 func clientIP(r *http.Request) string {
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		return strings.TrimSpace(strings.Split(fwd, ",")[0])
+	// Prefer Cloudflare's authoritative client IP header when present and valid.
+	if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" && net.ParseIP(cfIP) != nil {
+		return cfIP
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil {
+	if err == nil && net.ParseIP(host) != nil {
 		return host
 	}
-	return r.RemoteAddr
+	if ip := strings.TrimSpace(r.RemoteAddr); net.ParseIP(ip) != nil {
+		return ip
+	}
+	return "unknown"
 }

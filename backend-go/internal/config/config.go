@@ -55,6 +55,7 @@ func Load() (*Config, error) {
 	}
 
 	aiURL := strings.TrimSpace(getEnv("AI_SERVICE_URL", "http://ai-service:8000"))
+	aiURL = strings.TrimSuffix(aiURL, "/")
 	if !strings.HasPrefix(aiURL, "http://") && !strings.HasPrefix(aiURL, "https://") {
 		if strings.HasSuffix(aiURL, ".onrender.com") {
 			aiURL = "https://" + aiURL
@@ -63,6 +64,11 @@ func Load() (*Config, error) {
 		}
 	}
 	aiURL = strings.TrimSuffix(strings.TrimSuffix(aiURL, "/"), "/api/v1")
+
+	aiServiceKey := getEnv("AI_SERVICE_KEY", "dev-service-key")
+	if profile == "prod" && (aiServiceKey == "" || aiServiceKey == "dev-service-key") {
+		return nil, fmt.Errorf("default development AI_SERVICE_KEY is forbidden in prod profile")
+	}
 
 	return &Config{
 		Port:               port,
@@ -76,7 +82,7 @@ func Load() (*Config, error) {
 		CORSAllowedOrigins: origins,
 		CookieSecure:       strings.EqualFold(getEnv("COOKIE_SECURE", "false"), "true") || profile == "prod",
 		AIServiceURL:       aiURL,
-		AIServiceKey:       getEnv("AI_SERVICE_KEY", "dev-service-key"),
+		AIServiceKey:       aiServiceKey,
 		FrontendURL:        strings.TrimSuffix(getEnv("FRONTEND_URL", "https://physiqlab.snehdev.workers.dev"), "/"),
 		ResendAPIKey:       strings.TrimSpace(os.Getenv("RESEND_API_KEY")),
 		EmailFrom:          getEnv("EMAIL_FROM", "PhysiqLab <onboarding@resend.dev>"),

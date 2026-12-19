@@ -1,9 +1,19 @@
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1 import analysis, estimation, health, ocr
 from app.config import settings
 from app.middleware import RequestIdMiddleware
+
+_is_prod = (
+    os.getenv("APP_ENV", "").lower() == "prod"
+    or os.getenv("ENVIRONMENT", "").lower() == "prod"
+    or os.getenv("RENDER", "").lower() == "true"
+)
+if _is_prod and (not settings.AI_SERVICE_KEY or settings.AI_SERVICE_KEY.strip() == "dev-service-key"):
+    raise RuntimeError("AI_SERVICE_KEY must be set to a non-default secret in production")
 
 app = FastAPI(title="PhysiqO AI Service", version=settings.VERSION)
 

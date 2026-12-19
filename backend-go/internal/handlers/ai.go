@@ -3,7 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
-	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -118,7 +118,8 @@ func (h *AIHandler) AnalyzeProgress(w http.ResponseWriter, r *http.Request) {
 		"timeframe_days": timeframeDays,
 	})
 	if err != nil {
-		middleware.WriteError(w, http.StatusBadGateway, "AI_SERVICE_UNAVAILABLE", "AI progress analysis service failed: "+err.Error())
+		log.Printf("AI progress analysis failed [requestId=%s]: %v", reqID, err)
+		middleware.WriteError(w, http.StatusBadGateway, "AI_SERVICE_UNAVAILABLE", "AI progress analysis service is temporarily unavailable. Please try again.")
 		return
 	}
 
@@ -184,35 +185,17 @@ func (h *AIHandler) EstimateMeal(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Missing user context")
 		return
 	}
-	if err := r.ParseMultipartForm(16 << 20); err != nil {
-		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid multipart upload")
-		return
-	}
-	file, header, err := r.FormFile("file")
-	if err != nil {
-		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Please upload a non-empty meal photo")
-		return
-	}
-	defer file.Close()
-
-	fileBytes, err := io.ReadAll(io.LimitReader(file, 16<<20))
-	if err != nil || len(fileBytes) == 0 {
-		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Uploaded meal photo is empty")
-		return
-	}
-	contentType := header.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = http.DetectContentType(fileBytes)
-	}
-	if !strings.HasPrefix(contentType, "image/") {
-		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Meal estimation requires an image file")
+	fileBytes, contentType, safeFilename, uploadErr := readValidatedImageUpload(w, r)
+	if uploadErr != nil {
+		middleware.WriteError(w, uploadErr.status, uploadErr.code, uploadErr.message)
 		return
 	}
 
 	reqID := uuid.New()
-	aiRes, _, err := h.AI.PostMultipartFile(r.Context(), "/api/v1/estimation/meal", reqID, header.Filename, contentType, fileBytes)
+	aiRes, _, err := h.AI.PostMultipartFile(r.Context(), "/api/v1/estimation/meal", reqID, safeFilename, contentType, fileBytes)
 	if err != nil {
-		middleware.WriteError(w, http.StatusBadGateway, "AI_SERVICE_UNAVAILABLE", "AI meal estimation failed: "+err.Error())
+		log.Printf("AI meal estimation failed [requestId=%s]: %v", reqID, err)
+		middleware.WriteError(w, http.StatusBadGateway, "AI_SERVICE_UNAVAILABLE", "AI meal estimation service is temporarily unavailable. Please try again.")
 		return
 	}
 
