@@ -190,6 +190,7 @@ async def scan_ocr_image(request: Request):
         "measurements": measurements_map,
         "derivedFields": derived_keys_for_frontend,
         "missingMandatory": missing_mandatory_frontend,
+        "telemetry": result.telemetry,
     }
 
 

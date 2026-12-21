@@ -2,6 +2,7 @@ package com.physiqo.workout.controller;
 
 import com.physiqo.common.security.CurrentUser;
 import com.physiqo.common.security.UserPrincipal;
+import com.physiqo.workout.dto.WorkoutSessionRequest;
 import com.physiqo.workout.entity.ExerciseSet;
 import com.physiqo.workout.entity.WorkoutSession;
 import com.physiqo.workout.service.WorkoutSessionService;
@@ -27,8 +28,9 @@ public class WorkoutSessionController {
     @PostMapping
     public ResponseEntity<WorkoutSession> startSession(
             @CurrentUser UserPrincipal currentUser,
-            @Valid @RequestBody WorkoutSession session) {
-        WorkoutSession created = sessionService.startSession(currentUser.getId(), session);
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody WorkoutSessionRequest request) {
+        WorkoutSession created = sessionService.createSessionAtomic(currentUser.getId(), request, idempotencyKey);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
@@ -36,8 +38,8 @@ public class WorkoutSessionController {
     public ResponseEntity<WorkoutSession> updateSession(
             @CurrentUser UserPrincipal currentUser,
             @PathVariable UUID id,
-            @RequestBody WorkoutSession session) {
-        WorkoutSession updated = sessionService.updateSession(id, currentUser.getId(), session);
+            @Valid @RequestBody WorkoutSessionRequest request) {
+        WorkoutSession updated = sessionService.updateSessionAtomic(id, currentUser.getId(), request);
         return ResponseEntity.ok(updated);
     }
 

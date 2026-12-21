@@ -73,6 +73,7 @@ func main() {
 	mux.HandleFunc("DELETE /api/v1/workout-plans/{id}", middleware.RequireAuth(tm, workoutH.DeletePlan))
 
 	mux.HandleFunc("GET /api/v1/workout-sessions", middleware.RequireAuth(tm, workoutH.ListSessions))
+	mux.HandleFunc("GET /api/v1/workout-sessions/analytics", middleware.RequireAuth(tm, workoutH.GetWorkoutAnalytics))
 	mux.HandleFunc("POST /api/v1/workout-sessions", middleware.RequireAuth(tm, workoutH.CreateSession))
 	mux.HandleFunc("PUT /api/v1/workout-sessions/{id}", middleware.RequireAuth(tm, workoutH.UpdateSession))
 	mux.HandleFunc("DELETE /api/v1/workout-sessions/{id}", middleware.RequireAuth(tm, workoutH.DeleteSession))
@@ -88,6 +89,7 @@ func main() {
 	mux.HandleFunc("PUT /api/v1/body-composition/reports/{id}/confirm", middleware.RequireAuth(tm, bodyCompH.ConfirmReport))
 	mux.HandleFunc("DELETE /api/v1/body-composition/reports/{id}", middleware.RequireAuth(tm, bodyCompH.DeleteReport))
 	mux.HandleFunc("GET /api/v1/body-composition/trends", middleware.RequireAuth(tm, bodyCompH.GetTrends))
+	mux.HandleFunc("GET /api/v1/body-composition/ocr-quality", middleware.RequireAuth(tm, bodyCompH.GetOCRQualityMetrics))
 
 	mux.HandleFunc("POST /api/v1/body-measurements", middleware.RequireAuth(tm, bodyCompH.CreateBodyMeasurement))
 	mux.HandleFunc("GET /api/v1/body-measurements", middleware.RequireAuth(tm, bodyCompH.ListBodyMeasurements))

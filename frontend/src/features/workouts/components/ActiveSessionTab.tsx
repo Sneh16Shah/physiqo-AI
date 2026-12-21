@@ -53,10 +53,18 @@ export interface ActiveExerciseItem {
 export interface ActiveSessionData {
   id?: string;
   planId?: string;
+  idempotencyKey?: string;
   sessionName: string;
   startedAt: string;
   exercises: ActiveExerciseItem[];
 }
+
+const generateIdempotencyKey = (): string => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `ws-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+};
 
 interface Props {
   activeSession: ActiveSessionData | null;
@@ -106,6 +114,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
 
   const handleStartNewSession = (name: string = 'Custom Workout') => {
     setActiveSession({
+      idempotencyKey: generateIdempotencyKey(),
       sessionName: name,
       startedAt: new Date().toISOString(),
       exercises: [
@@ -222,8 +231,15 @@ export const ActiveSessionTab: React.FC<Props> = ({
   };
 
   const handleFinishSession = async () => {
-    if (!activeSession) return;
+    if (!activeSession || finishing) return;
     setFinishing(true);
+
+    // Ensure a stable idempotency key is persisted on the local draft before sending,
+    // so retries after network/server failures never create duplicate sessions.
+    const idempotencyKey = activeSession.idempotencyKey || generateIdempotencyKey();
+    if (!activeSession.idempotencyKey) {
+      setActiveSession((prev) => (prev ? { ...prev, idempotencyKey } : prev));
+    }
 
     try {
       // Calculate working volume (exclude WARMUP, ASSISTED, and cardio)
@@ -237,66 +253,69 @@ export const ActiveSessionTab: React.FC<Props> = ({
         });
       });
 
+      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const setsPayload = activeSession.exercises.flatMap((ex) => {
+        const exerciseRef = uuidPattern.test(ex.exerciseId)
+          ? { id: ex.exerciseId }
+          : { name: ex.exerciseName };
+        const cardio = getCardioKind(ex.exerciseName);
+
+        return ex.sets.map((s) => {
+          const durationSec =
+            s.durationMinutes !== undefined && s.durationMinutes !== ''
+              ? Math.round(Number(s.durationMinutes) * 60)
+              : undefined;
+          const distanceMeters =
+            cardio && s.distanceKm !== undefined && s.distanceKm !== ''
+              ? Math.round(Number(s.distanceKm) * 1000 * 100) / 100
+              : undefined;
+          const speedKph =
+            cardio && s.speedKmh !== undefined && s.speedKmh !== ''
+              ? Number(s.speedKmh)
+              : undefined;
+          const inclinePercent =
+            cardio && s.inclinePct !== undefined && s.inclinePct !== ''
+              ? Number(s.inclinePct)
+              : undefined;
+
+          return {
+            exercise: exerciseRef,
+            setNumber: s.setNumber,
+            setType: s.setType || 'WORKING',
+            weightKg: cardio ? 0 : Number(s.weightKg) || 0,
+            reps: cardio === 'treadmill' || cardio === 'cycle' ? 0 : Number(s.reps) || 0,
+            durationSeconds: durationSec,
+            distanceMeters,
+            speedKph,
+            inclinePercent,
+            completed: s.completed,
+          };
+        });
+      });
+
       const payload = {
         planId: activeSession.planId || null,
+        idempotencyKey,
         sessionName: activeSession.sessionName,
         startedAt: activeSession.startedAt,
         completedAt: new Date().toISOString(),
         durationMinutes: Math.max(1, Math.ceil(elapsedSeconds / 60)),
         totalVolumeKg: Math.round(totalVolumeKg),
         notes: `Completed workout session with ${activeSession.exercises.length} exercises.`,
+        sets: setsPayload,
       };
 
-      const res = await workoutApi.startWorkoutSession(payload);
-      const savedSessionId = res?.data?.id;
-      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      await workoutApi.startWorkoutSession(payload, { idempotencyKey });
 
-      if (savedSessionId) {
-        for (const ex of activeSession.exercises) {
-          const exerciseRef = uuidPattern.test(ex.exerciseId)
-            ? { id: ex.exerciseId }
-            : { name: ex.exerciseName };
-          for (const s of ex.sets) {
-            const cardio = getCardioKind(ex.exerciseName);
-            const durationSec =
-              s.durationMinutes !== undefined && s.durationMinutes !== ''
-                ? Math.round(Number(s.durationMinutes) * 60)
-                : undefined;
-            const noteParts: string[] = [];
-            if (cardio === 'treadmill') {
-              if (s.inclinePct !== undefined && s.inclinePct !== '') noteParts.push(`Incline: ${s.inclinePct}%`);
-              if (s.speedKmh !== undefined && s.speedKmh !== '') noteParts.push(`Speed: ${s.speedKmh} km/h`);
-              if (s.durationMinutes !== undefined && s.durationMinutes !== '') noteParts.push(`Time: ${s.durationMinutes} min`);
-            } else if (cardio === 'runwalk') {
-              if (s.distanceKm !== undefined && s.distanceKm !== '') noteParts.push(`Distance: ${s.distanceKm} km`);
-              if (s.speedKmh !== undefined && s.speedKmh !== '') noteParts.push(`Speed: ${s.speedKmh} km/h`);
-              if (s.durationMinutes !== undefined && s.durationMinutes !== '') noteParts.push(`Time: ${s.durationMinutes} min`);
-            } else if (cardio) {
-              if (s.durationMinutes !== undefined && s.durationMinutes !== '') noteParts.push(`Time: ${s.durationMinutes} min`);
-            }
-            try {
-              await workoutApi.logExerciseSet(savedSessionId, {
-                exercise: exerciseRef,
-                setNumber: s.setNumber,
-                setType: s.setType || 'WORKING',
-                weightKg: cardio ? 0 : Number(s.weightKg) || 0,
-                reps: cardio === 'treadmill' || cardio === 'cycle' ? 0 : Number(s.reps) || 0,
-                durationSeconds: durationSec,
-                notes: noteParts.length > 0 ? noteParts.join(' | ') : undefined,
-                completed: s.completed,
-              });
-            } catch (setErr) {
-              console.warn('Could not persist set for exercise:', ex.exerciseName, setErr);
-            }
-          }
-        }
-      }
+      // Clear local draft ONLY after the single transactional save succeeds.
       setActiveSession(null);
       toast.success('Workout session saved to history.', 'Workout Complete');
       onSessionFinished();
     } catch (err: any) {
       console.error('Failed to save completed workout session:', err);
-      const msg = err?.response?.data?.message || 'Could not save workout session. Please retry.';
+      const msg =
+        err?.response?.data?.message ||
+        'Could not save workout session. Your draft has been kept—please retry.';
       toast.error(msg, 'Save Error');
     } finally {
       setFinishing(false);

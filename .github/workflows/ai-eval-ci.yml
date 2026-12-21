@@ -1,0 +1,36 @@
+name: AI Evaluation & OCR Regression Tests
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "ai-service/**"
+      - ".github/workflows/ai-eval-ci.yml"
+  pull_request:
+    paths:
+      - "ai-service/**"
+      - ".github/workflows/ai-eval-ci.yml"
+
+jobs:
+  deterministic-ocr-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-service
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Lightweight install only: zero LLM API calls, zero OpenCV/Tesseract build cost.
+      - name: Install lightweight test dependencies
+        run: python -m pip install --upgrade pip && pip install pydantic==2.10.4
+
+      - name: Run deterministic OCR derivation, pricing & evaluation tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Validate synthetic dataset JSON
+        run: |
+          python -c "import json; d=json.load(open('eval/synthetic_dataset.json')); assert d['synthetic'] is True; assert len(d['cases']) >= 3; print('Synthetic dataset valid:', len(d['cases']), 'cases')"

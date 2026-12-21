@@ -14,6 +14,9 @@ export interface SessionSetItem {
   weightKg?: number;
   reps?: number;
   durationSeconds?: number;
+  distanceMeters?: number | null;
+  speedKph?: number | null;
+  inclinePercent?: number | null;
   completed: boolean;
   notes?: string;
   isNew?: boolean;
@@ -33,42 +36,23 @@ const getHistoryCardioKind = (name?: string): 'treadmill' | 'runwalk' | 'cycle' 
 };
 
 const hydrateCardioEditFields = (s: SessionSetItem): SessionSetItem => {
-  const notes = s.notes || '';
-  const distMatch = notes.match(/Distance:\s*([0-9]+(?:\.[0-9]+)?)\s*km/i);
-  const speedMatch = notes.match(/Speed:\s*([0-9]+(?:\.[0-9]+)?)\s*km\/h/i);
-  const inclineMatch = notes.match(/Incline:\s*([0-9]+(?:\.[0-9]+)?)\s*%/i);
-  const timeMatch = notes.match(/Time:\s*([0-9]+(?:\.[0-9]+)?)\s*min/i);
-
   const durMin =
-    s.durationSeconds && s.durationSeconds > 0
+    s.durationSeconds != null && s.durationSeconds > 0
       ? Number((s.durationSeconds / 60).toFixed(1))
-      : timeMatch?.[1]
-      ? Number(timeMatch[1])
       : '';
 
   return {
     ...s,
-    cardioDistanceKm: distMatch?.[1] ? Number(distMatch[1]) : '',
-    cardioSpeedKmh: speedMatch?.[1] ? Number(speedMatch[1]) : '',
-    cardioInclinePct: inclineMatch?.[1] ? Number(inclineMatch[1]) : '',
+    cardioDistanceKm:
+      s.distanceMeters != null && Number(s.distanceMeters) > 0
+        ? Number((Number(s.distanceMeters) / 1000).toFixed(2))
+        : '',
+    cardioSpeedKmh:
+      s.speedKph != null && Number(s.speedKph) > 0 ? Number(s.speedKph) : '',
+    cardioInclinePct:
+      s.inclinePercent != null ? Number(s.inclinePercent) : '',
     cardioDurationMin: durMin,
   };
-};
-
-const buildCardioSetNotes = (kind: 'treadmill' | 'runwalk' | 'cycle' | 'step', s: SessionSetItem): string => {
-  const parts: string[] = [];
-  if (kind === 'runwalk') {
-    if (s.cardioDistanceKm !== undefined && s.cardioDistanceKm !== '') parts.push(`Distance: ${s.cardioDistanceKm} km`);
-    if (s.cardioSpeedKmh !== undefined && s.cardioSpeedKmh !== '') parts.push(`Speed: ${s.cardioSpeedKmh} km/h`);
-    if (s.cardioDurationMin !== undefined && s.cardioDurationMin !== '') parts.push(`Time: ${s.cardioDurationMin} min`);
-  } else if (kind === 'treadmill') {
-    if (s.cardioInclinePct !== undefined && s.cardioInclinePct !== '') parts.push(`Incline: ${s.cardioInclinePct}%`);
-    if (s.cardioSpeedKmh !== undefined && s.cardioSpeedKmh !== '') parts.push(`Speed: ${s.cardioSpeedKmh} km/h`);
-    if (s.cardioDurationMin !== undefined && s.cardioDurationMin !== '') parts.push(`Time: ${s.cardioDurationMin} min`);
-  } else {
-    if (s.cardioDurationMin !== undefined && s.cardioDurationMin !== '') parts.push(`Time: ${s.cardioDurationMin} min`);
-  }
-  return parts.join(', ');
 };
 
 const formatHistoryPace = (speedKmh?: number | '', distKm?: number | '', mins?: number | ''): string | null => {
@@ -128,6 +112,10 @@ export const WorkoutHistoryTab: React.FC = () => {
   const [sessions, setSessions] = useState<CompletedSession[]>([]);
   const [exerciseOptions, setExerciseOptions] = useState<ExerciseOption[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState<boolean>(false);
+  const [currentPage, setCurrentPage] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
   const [exportingPdf, setExportingPdf] = useState<boolean>(false);
 
@@ -140,7 +128,6 @@ export const WorkoutHistoryTab: React.FC = () => {
   const [editRating, setEditRating] = useState<number>(0);
   const [editNotes, setEditNotes] = useState<string>('');
   const [editSets, setEditSets] = useState<SessionSetItem[]>([]);
-  const [removedSetIds, setRemovedSetIds] = useState<string[]>([]);
   const [newSetExerciseName, setNewSetExerciseName] = useState<string>('');
   const [newSetWeightKg, setNewSetWeightKg] = useState<string>('50');
   const [newSetReps, setNewSetReps] = useState<string>('10');
@@ -148,18 +135,48 @@ export const WorkoutHistoryTab: React.FC = () => {
   const [savingEdit, setSavingEdit] = useState<boolean>(false);
   const [deleteSessionId, setDeleteSessionId] = useState<string | null>(null);
 
-  const fetchHistory = async () => {
-    setLoading(true);
+  const HISTORY_PAGE_SIZE = 50;
+
+  const fetchHistory = async (append = false) => {
+    if (append) {
+      setLoadingMore(true);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
-      const res = await workoutApi.getWorkoutSessions({ size: 100 });
-      const items = res.data.content || res.data || [];
-      setSessions(items);
+      const params: Record<string, any> = { size: HISTORY_PAGE_SIZE };
+      if (append) {
+        if (nextCursor) {
+          params.cursor = nextCursor;
+        } else {
+          params.page = currentPage + 1;
+        }
+      }
+      const res = await workoutApi.getWorkoutSessions(params);
+      const data = res.data;
+      const items = data.content || data || [];
+      const more =
+        typeof data?.hasMore === 'boolean'
+          ? data.hasMore
+          : typeof data?.last === 'boolean'
+          ? !data.last
+          : items.length === HISTORY_PAGE_SIZE;
+
+      setSessions((prev) => {
+        if (!append) return items;
+        const seen = new Set(prev.map((s) => s.id));
+        return [...prev, ...items.filter((s: CompletedSession) => !seen.has(s.id))];
+      });
+      setHasMore(more);
+      setNextCursor(data?.nextCursor || null);
+      setCurrentPage(append ? currentPage + 1 : 0);
     } catch (err: any) {
       console.error('Failed to fetch workout history:', err);
       setError('Could not load workout history. Please try again.');
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
   };
 
@@ -177,14 +194,16 @@ export const WorkoutHistoryTab: React.FC = () => {
   const handleExportAllPdf = async () => {
     setExportingPdf(true);
     try {
-      const plansRes = await workoutApi.getWorkoutPlans();
-      const plans = plansRes.data?.content || plansRes.data || [];
-      downloadWorkoutSummaryPdf({ sessions, plans });
+      const [allSessions, plansRes] = await Promise.all([
+        workoutApi.getAllWorkoutSessions(),
+        workoutApi.getWorkoutPlans().catch(() => null),
+      ]);
+      const plans = plansRes?.data?.content || plansRes?.data || [];
+      downloadWorkoutSummaryPdf({ sessions: allSessions, plans });
       toast.success('Summary exercise PDF report downloaded.', 'PDF Exported');
     } catch (err) {
       console.error('Failed to export workout PDF:', err);
-      downloadWorkoutSummaryPdf({ sessions });
-      toast.success('Summary exercise PDF report downloaded.', 'PDF Exported');
+      toast.error('Could not export complete workout history PDF.', 'Export Failed');
     } finally {
       setExportingPdf(false);
     }
@@ -216,7 +235,6 @@ export const WorkoutHistoryTab: React.FC = () => {
     setEditRating(sess.rating ?? 0);
     setEditNotes(sess.notes || '');
     setEditSets(sess.sets ? sess.sets.map((s) => hydrateCardioEditFields({ ...s })) : []);
-    setRemovedSetIds([]);
     setNewSetExerciseName(exerciseOptions[0]?.name || 'Barbell Bench Press');
     setNewSetWeightKg('50');
     setNewSetReps('10');
@@ -342,9 +360,6 @@ export const WorkoutHistoryTab: React.FC = () => {
   };
 
   const handleRemoveSetInModal = (setItem: SessionSetItem) => {
-    if (!setItem.isNew) {
-      setRemovedSetIds((prev) => [...prev, setItem.id]);
-    }
     setEditSets((prev) => {
       const next = prev.filter((s) => s.id !== setItem.id);
       const recomputed = Math.round(computeSetsVolume(next));
@@ -393,64 +408,50 @@ export const WorkoutHistoryTab: React.FC = () => {
     setEditError(null);
 
     try {
-      if (removedSetIds.length > 0) {
-        await Promise.all(
-          removedSetIds.map((setId) => workoutApi.deleteExerciseSet(editingSession.id, setId))
-        );
-      }
-
-      const existingSets = editSets.filter((s) => !s.isNew);
-      if (existingSets.length > 0) {
-        await Promise.all(
-          existingSets.map((s) => {
-            const cardio = getHistoryCardioKind(s.exercise?.name);
-            const durationSec =
-              cardio && s.cardioDurationMin !== undefined && s.cardioDurationMin !== ''
-                ? Math.round(Number(s.cardioDurationMin) * 60)
-                : s.durationSeconds;
-            const notesVal = cardio ? buildCardioSetNotes(cardio, s) : s.notes;
-            return workoutApi.updateExerciseSet(editingSession.id, s.id, {
-              exercise: s.exercise?.id
-                ? { id: s.exercise.id }
-                : { name: s.exercise?.name?.trim() || 'Exercise' },
-              setType: s.setType || 'WORKING',
-              weightKg: cardio ? 0 : s.weightKg ?? 0,
-              reps: cardio ? 0 : s.reps ?? 0,
-              durationSeconds: durationSec,
-              notes: notesVal,
-              completed: s.completed,
-            });
-          })
-        );
-      }
-
-      const newSets = editSets.filter((s) => s.isNew);
-      for (const s of newSets) {
+      const setsPayload = editSets.map((s) => {
         const cardio = getHistoryCardioKind(s.exercise?.name);
         const durationSec =
           cardio && s.cardioDurationMin !== undefined && s.cardioDurationMin !== ''
             ? Math.round(Number(s.cardioDurationMin) * 60)
             : s.durationSeconds;
-        const notesVal = cardio ? buildCardioSetNotes(cardio, s) : s.notes;
-        await workoutApi.logExerciseSet(editingSession.id, {
-          exercise: s.exercise?.id ? { id: s.exercise.id } : { name: s.exercise?.name || 'Exercise' },
+        const distanceMeters =
+          cardio && s.cardioDistanceKm !== undefined && s.cardioDistanceKm !== ''
+            ? Math.round(Number(s.cardioDistanceKm) * 1000 * 100) / 100
+            : undefined;
+        const speedKph =
+          cardio && s.cardioSpeedKmh !== undefined && s.cardioSpeedKmh !== ''
+            ? Number(s.cardioSpeedKmh)
+            : undefined;
+        const inclinePercent =
+          cardio && s.cardioInclinePct !== undefined && s.cardioInclinePct !== ''
+            ? Number(s.cardioInclinePct)
+            : undefined;
+        return {
+          ...(s.isNew ? {} : { id: s.id }),
+          exercise: s.exercise?.id
+            ? { id: s.exercise.id }
+            : { name: s.exercise?.name?.trim() || 'Exercise' },
           setNumber: s.setNumber,
           setType: s.setType || 'WORKING',
           weightKg: cardio ? 0 : s.weightKg ?? 0,
           reps: cardio ? 0 : s.reps ?? 0,
           durationSeconds: durationSec,
-          notes: notesVal,
+          distanceMeters,
+          speedKph,
+          inclinePercent,
+          notes: s.notes,
           completed: s.completed,
-        });
-      }
+        };
+      });
 
       await workoutApi.updateWorkoutSession(editingSession.id, {
         sessionName: trimmedName,
         startedAt: startedAtIso,
         durationMinutes: Math.round(parsedDuration),
         totalVolumeKg: parsedVolume,
-        rating: editRating,
+        rating: editRating > 0 ? editRating : null,
         notes: editNotes.trim(),
+        sets: setsPayload,
       });
 
       toast.success('Workout session updated.', 'Session Saved');
@@ -648,6 +649,18 @@ export const WorkoutHistoryTab: React.FC = () => {
               </div>
             );
           })}
+          {hasMore && (
+            <div className="pt-2 flex justify-center">
+              <button
+                type="button"
+                onClick={() => fetchHistory(true)}
+                disabled={loadingMore}
+                className="px-5 py-2.5 rounded-xl bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 border border-surface-300 dark:border-surface-700 text-xs font-bold text-surface-800 dark:text-surface-100 transition-all cursor-pointer disabled:opacity-50"
+              >
+                {loadingMore ? 'Loading older sessions...' : 'Load Older Sessions'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 

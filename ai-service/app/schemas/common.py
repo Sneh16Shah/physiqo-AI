@@ -14,3 +14,4 @@ class StructuredResponse(BaseModel, Generic[T]):
     confidence_category: str = Field("rejected", description="Category: high, medium, low, rejected")
     raw_response: Optional[Dict[str, Any]] = None
     error_message: Optional[str] = None
+    telemetry: Optional[Dict[str, Any]] = None

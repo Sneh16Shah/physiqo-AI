@@ -13,8 +13,48 @@ interface RawSetItem {
   weightKg?: number;
   reps?: number;
   durationSeconds?: number;
+  distanceMeters?: number | null;
+  speedKph?: number | null;
+  inclinePercent?: number | null;
   completed?: boolean;
   notes?: string;
+}
+
+interface AnalyticsResponse {
+  cardioNames: string[];
+  strengthNames: string[];
+  strengthExercise: string;
+  cardioDays: Array<Omit<CardioDayPoint, 'dateLabel'>>;
+  cardioSummary: {
+    totalKm: number;
+    totalMin: number;
+    pacedMin: number;
+    avgSpeedKmh: number;
+    peakSpeedKmh: number;
+    sessionsCount: number;
+    activeDays: number;
+  };
+  cardioLogs: Array<{
+    id: string;
+    dateKey: string;
+    exerciseName: string;
+    distanceKm: number;
+    speedKmh: number;
+    durationMinutes: number;
+    inclinePct: number | null;
+  }>;
+  strengthDays: Array<Omit<StrengthDayPoint, 'dateLabel'>>;
+  strengthSummary: {
+    bestWeight: number;
+    best1Rm: number;
+    totalVolume: number;
+    sessionsCount: number;
+    activeDays: number;
+    assistedSetsCount: number;
+    assistedVolume: number;
+    bestAssistedWeight: number | null;
+    bestAssistedSetLabel: string;
+  };
 }
 
 interface RawSession {
@@ -33,6 +73,7 @@ interface CardioDayPoint {
   avgSpeedKmh: number;
   peakSpeedKmh: number;
   durationMinutes: number;
+  pacedDurationMinutes: number;
   avgInclinePct: number | null;
   sessionsCount: number;
 }
@@ -44,6 +85,11 @@ interface StrengthDayPoint {
   est1RmKg: number;
   volumeKg: number;
   bestSetLabel: string;
+  workingSetsCount: number;
+  assistedSetsCount: number;
+  assistedBestWeightKg: number | null;
+  assistedBestSetLabel: string;
+  sessionsCount: number;
 }
 
 const isCardioExerciseName = (name?: string): boolean => {
@@ -61,23 +107,18 @@ const isCardioExerciseName = (name?: string): boolean => {
   );
 };
 
-const parseCardioSetMetrics = (set: RawSetItem) => {
-  const notes = set.notes || '';
-  const distMatch = notes.match(/Distance:\s*([0-9]+(?:\.[0-9]+)?)\s*km/i);
-  const speedMatch = notes.match(/Speed:\s*([0-9]+(?:\.[0-9]+)?)\s*km\/h/i);
-  const inclineMatch = notes.match(/Incline:\s*([0-9]+(?:\.[0-9]+)?)\s*%/i);
-  const timeMatch = notes.match(/Time:\s*([0-9]+(?:\.[0-9]+)?)\s*min/i);
-
+const readCardioSetMetrics = (set: RawSetItem) => {
   const durationMinutes =
-    set.durationSeconds && set.durationSeconds > 0
-      ? set.durationSeconds / 60
-      : timeMatch?.[1]
-      ? Number(timeMatch[1])
+    set.durationSeconds != null && set.durationSeconds > 0
+      ? Number(set.durationSeconds) / 60
       : 0;
 
-  let speedKmh = speedMatch?.[1] ? Number(speedMatch[1]) : 0;
-  let distanceKm = distMatch?.[1] ? Number(distMatch[1]) : 0;
-  const inclinePct = inclineMatch?.[1] ? Number(inclineMatch[1]) : null;
+  let speedKmh = set.speedKph != null && Number(set.speedKph) > 0 ? Number(set.speedKph) : 0;
+  let distanceKm =
+    set.distanceMeters != null && Number(set.distanceMeters) > 0
+      ? Number(set.distanceMeters) / 1000
+      : 0;
+  const inclinePct = set.inclinePercent != null ? Number(set.inclinePercent) : null;
 
   if (distanceKm === 0 && speedKmh > 0 && durationMinutes > 0) {
     distanceKm = (speedKmh * durationMinutes) / 60;
@@ -116,6 +157,7 @@ const formatShortDate = (dateKey: string): string => {
 
 export const WorkoutTrendsTab: React.FC = () => {
   const [sessions, setSessions] = useState<RawSession[]>([]);
+  const [serverAnalytics, setServerAnalytics] = useState<AnalyticsResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -127,22 +169,57 @@ export const WorkoutTrendsTab: React.FC = () => {
   const [hoveredStrengthIdx, setHoveredStrengthIdx] = useState<number | null>(null);
 
   useEffect(() => {
-    const loadSessions = async () => {
+    let cancelled = false;
+    const loadAnalytics = async () => {
       setLoading(true);
       setError(null);
       try {
-        const res = await workoutApi.getWorkoutSessions({ page: 0, size: 200 });
-        const list = res.data?.content || res.data || [];
-        setSessions(Array.isArray(list) ? list : []);
+        const now = Date.now();
+        const cutoffDays =
+          timeframe === '7D' ? 7 : timeframe === '30D' ? 30 : timeframe === '90D' ? 90 : null;
+        const fromIso = cutoffDays
+          ? new Date(now - cutoffDays * 24 * 60 * 60 * 1000).toISOString()
+          : undefined;
+
+        const res = await workoutApi.getWorkoutAnalytics({
+          from: fromIso,
+          cardioFilter,
+          strengthExercise: selectedStrengthEx || undefined,
+        });
+        if (!cancelled && res.data) {
+          setServerAnalytics(res.data as AnalyticsResponse);
+          setSessions([]);
+          if (!selectedStrengthEx && res.data.strengthExercise) {
+            setSelectedStrengthEx(res.data.strengthExercise);
+          }
+          return;
+        }
+      } catch (analyticsErr) {
+        // Fallback to cursor-paginated full session fetch if the backend does not expose /analytics.
+        console.warn('Analytics endpoint unavailable, falling back to paginated sessions:', analyticsErr);
+      }
+
+      try {
+        const allSessions = await workoutApi.getAllWorkoutSessions();
+        if (!cancelled) {
+          setServerAnalytics(null);
+          setSessions(Array.isArray(allSessions) ? allSessions : []);
+        }
       } catch (err) {
         console.error('Failed to load workout trends:', err);
-        setError('Could not load workout history for trends.');
+        if (!cancelled) setError('Could not load workout history for trends.');
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
-    loadSessions();
-  }, []);
+
+    loadAnalytics().finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [timeframe, cardioFilter, selectedStrengthEx]);
 
   const filteredSessions = useMemo(() => {
     const now = Date.now();
@@ -159,6 +236,13 @@ export const WorkoutTrendsTab: React.FC = () => {
 
   // Discover all cardio and strength exercise names
   const { cardioNames, strengthNames } = useMemo(() => {
+    if (serverAnalytics) {
+      return {
+        cardioNames: serverAnalytics.cardioNames || [],
+        strengthNames: serverAnalytics.strengthNames || [],
+      };
+    }
+
     const cardioSet = new Set<string>();
     const strengthCounts = new Map<string, number>();
 
@@ -183,7 +267,7 @@ export const WorkoutTrendsTab: React.FC = () => {
       cardioNames: Array.from(cardioSet).sort(),
       strengthNames: sortedStrength,
     };
-  }, [sessions]);
+  }, [serverAnalytics, sessions]);
 
   useEffect(() => {
     if (!selectedStrengthEx && strengthNames.length > 0) {
@@ -193,11 +277,27 @@ export const WorkoutTrendsTab: React.FC = () => {
 
   // Aggregate Cardio Data by Day
   const { cardioDays, cardioSummary, cardioLogs } = useMemo(() => {
+    if (serverAnalytics) {
+      return {
+        cardioDays: (serverAnalytics.cardioDays || []).map((d) => ({
+          ...d,
+          dateLabel: formatShortDate(d.dateKey),
+        })),
+        cardioSummary: serverAnalytics.cardioSummary,
+        cardioLogs: (serverAnalytics.cardioLogs || []).map((l) => ({
+          ...l,
+          dateLabel: formatShortDate(l.dateKey),
+        })),
+      };
+    }
+
     const dayMap = new Map<
       string,
       {
         dist: number;
         dur: number;
+        pacedDist: number;
+        pacedDur: number;
         speedWeightedSum: number;
         speedDur: number;
         speedSimple: number[];
@@ -206,6 +306,15 @@ export const WorkoutTrendsTab: React.FC = () => {
         sessionIds: Set<string>;
       }
     >();
+
+    const allSessionIds = new Set<string>();
+    let rawTotalKm = 0;
+    let rawTotalDur = 0;
+    let totalPacedKm = 0;
+    let totalPacedDur = 0;
+    let totalSpeedWeightedSum = 0;
+    let totalSpeedDur = 0;
+    const totalSpeedSimple: number[] = [];
 
     const logs: Array<{
       id: string;
@@ -229,8 +338,12 @@ export const WorkoutTrendsTab: React.FC = () => {
         if (!isCardio) continue;
         if (cardioFilter !== 'ALL' && exName !== cardioFilter) continue;
 
-        const { distanceKm, speedKmh, durationMinutes, inclinePct } = parseCardioSetMetrics(set);
+        const { distanceKm, speedKmh, durationMinutes, inclinePct } = readCardioSetMetrics(set);
         if (distanceKm === 0 && speedKmh === 0 && durationMinutes === 0) continue;
+
+        allSessionIds.add(s.id);
+        rawTotalKm += distanceKm;
+        rawTotalDur += durationMinutes;
 
         logs.push({
           id: set.id || `${s.id}-${set.setNumber}`,
@@ -246,6 +359,8 @@ export const WorkoutTrendsTab: React.FC = () => {
         const cur = dayMap.get(dateKey) || {
           dist: 0,
           dur: 0,
+          pacedDist: 0,
+          pacedDur: 0,
           speedWeightedSum: 0,
           speedDur: 0,
           speedSimple: [],
@@ -257,13 +372,27 @@ export const WorkoutTrendsTab: React.FC = () => {
         cur.dist += distanceKm;
         cur.dur += durationMinutes;
         cur.sessionIds.add(s.id);
-        if (speedKmh > 0) {
-          cur.peakSpeed = Math.max(cur.peakSpeed, speedKmh);
+
+        // Only include activities with both valid distance and valid duration in pace calculations.
+        // Time-only cardio (e.g. stationary cycling without distance) stays in total cardio duration only.
+        if (distanceKm > 0 && durationMinutes > 0) {
+          cur.pacedDist += distanceKm;
+          cur.pacedDur += durationMinutes;
+          totalPacedKm += distanceKm;
+          totalPacedDur += durationMinutes;
+        } else if (speedKmh > 0) {
           cur.speedSimple.push(speedKmh);
+          totalSpeedSimple.push(speedKmh);
           if (durationMinutes > 0) {
             cur.speedWeightedSum += speedKmh * durationMinutes;
             cur.speedDur += durationMinutes;
+            totalSpeedWeightedSum += speedKmh * durationMinutes;
+            totalSpeedDur += durationMinutes;
           }
+        }
+
+        if (speedKmh > 0) {
+          cur.peakSpeed = Math.max(cur.peakSpeed, speedKmh);
         }
         if (inclinePct !== null) cur.inclines.push(inclinePct);
         dayMap.set(dateKey, cur);
@@ -274,7 +403,9 @@ export const WorkoutTrendsTab: React.FC = () => {
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([dateKey, v]) => {
         const avgSpeed =
-          v.speedDur > 0
+          v.pacedDist > 0 && v.pacedDur > 0
+            ? v.pacedDist / (v.pacedDur / 60)
+            : v.speedDur > 0
             ? v.speedWeightedSum / v.speedDur
             : v.speedSimple.length > 0
             ? v.speedSimple.reduce((a, b) => a + b, 0) / v.speedSimple.length
@@ -288,48 +419,88 @@ export const WorkoutTrendsTab: React.FC = () => {
           avgSpeedKmh: Number(avgSpeed.toFixed(1)),
           peakSpeedKmh: Number(v.peakSpeed.toFixed(1)),
           durationMinutes: Math.round(v.dur),
+          pacedDurationMinutes: Math.round(v.pacedDur),
           avgInclinePct: avgIncline !== null ? Number(avgIncline.toFixed(1)) : null,
           sessionsCount: v.sessionIds.size,
         };
       });
 
-    const totalKm = sortedDays.reduce((s, d) => s + d.distanceKm, 0);
-    const totalMin = sortedDays.reduce((s, d) => s + d.durationMinutes, 0);
     const peakSpeed = sortedDays.reduce((m, d) => Math.max(m, d.peakSpeedKmh), 0);
-    const speedDays = sortedDays.filter((d) => d.avgSpeedKmh > 0);
     const avgSpeed =
-      totalKm > 0 && totalMin > 0
-        ? totalKm / (totalMin / 60)
-        : speedDays.length > 0
-        ? speedDays.reduce((s, d) => s + d.avgSpeedKmh, 0) / speedDays.length
+      totalPacedKm > 0 && totalPacedDur > 0
+        ? totalPacedKm / (totalPacedDur / 60)
+        : totalSpeedDur > 0
+        ? totalSpeedWeightedSum / totalSpeedDur
+        : totalSpeedSimple.length > 0
+        ? totalSpeedSimple.reduce((a, b) => a + b, 0) / totalSpeedSimple.length
         : 0;
 
     return {
       cardioDays: sortedDays,
       cardioSummary: {
-        totalKm: Number(totalKm.toFixed(2)),
-        totalMin,
+        totalKm: Number(rawTotalKm.toFixed(2)),
+        totalMin: Math.round(rawTotalDur),
+        pacedMin: Math.round(totalPacedDur),
         avgSpeedKmh: Number(avgSpeed.toFixed(1)),
         peakSpeedKmh: Number(peakSpeed.toFixed(1)),
+        sessionsCount: allSessionIds.size,
         activeDays: sortedDays.length,
       },
       cardioLogs: logs.sort((a, b) => b.dateKey.localeCompare(a.dateKey)).slice(0, 20),
     };
-  }, [filteredSessions, cardioFilter]);
+  }, [serverAnalytics, filteredSessions, cardioFilter]);
 
   // Aggregate Strength Data by Day for selectedStrengthEx
   const { strengthDays, strengthSummary } = useMemo(() => {
+    if (serverAnalytics) {
+      return {
+        strengthDays: (serverAnalytics.strengthDays || []).map((d) => ({
+          ...d,
+          dateLabel: formatShortDate(d.dateKey),
+        })),
+        strengthSummary: serverAnalytics.strengthSummary,
+      };
+    }
+
     if (!selectedStrengthEx) {
       return {
         strengthDays: [] as StrengthDayPoint[],
-        strengthSummary: { bestWeight: 0, best1Rm: 0, totalVolume: 0, sessionsCount: 0 },
+        strengthSummary: {
+          bestWeight: 0,
+          best1Rm: 0,
+          totalVolume: 0,
+          sessionsCount: 0,
+          activeDays: 0,
+          assistedSetsCount: 0,
+          assistedVolume: 0,
+          bestAssistedWeight: null as number | null,
+          bestAssistedSetLabel: '',
+        },
       };
     }
 
     const dayMap = new Map<
       string,
-      { maxWeight: number; best1Rm: number; volume: number; bestSetLabel: string }
+      {
+        maxWeight: number;
+        best1Rm: number;
+        volume: number;
+        bestSetLabel: string;
+        workingSetsCount: number;
+        assistedSetsCount: number;
+        assistedBestWeight: number | null;
+        assistedBestReps: number;
+        assistedBestSetLabel: string;
+        sessionIds: Set<string>;
+      }
     >();
+
+    const allSessionIds = new Set<string>();
+    let totalAssistedSets = 0;
+    let totalAssistedVolume = 0;
+    let overallBestAssistedWeight: number | null = null;
+    let overallBestAssistedReps = 0;
+    let overallBestAssistedLabel = '';
 
     for (const s of filteredSessions) {
       const dateKey = toDateKey(s.startedAt || s.completedAt);
@@ -342,25 +513,75 @@ export const WorkoutTrendsTab: React.FC = () => {
         const weight = Number(set.weightKg) || 0;
         const reps = Number(set.reps) || 0;
         const t = (set.setType || '').toUpperCase();
-        const isWorking = t !== 'WARMUP' && t !== 'ASSISTED';
-        const est1Rm = isWorking && weight > 0 && reps > 0 ? weight * (1 + reps / 30) : weight;
-        const vol = isWorking ? weight * reps : 0;
+        const isWarmup = t === 'WARMUP';
+        const isAssisted = t === 'ASSISTED';
+        const isWorking = !isWarmup && !isAssisted;
+
+        allSessionIds.add(s.id);
 
         const cur = dayMap.get(dateKey) || {
           maxWeight: 0,
           best1Rm: 0,
           volume: 0,
           bestSetLabel: '',
+          workingSetsCount: 0,
+          assistedSetsCount: 0,
+          assistedBestWeight: null,
+          assistedBestReps: 0,
+          assistedBestSetLabel: '',
+          sessionIds: new Set<string>(),
         };
+        cur.sessionIds.add(s.id);
 
-        cur.volume += vol;
-        if (weight >= cur.maxWeight) {
-          cur.maxWeight = weight;
-          cur.bestSetLabel = `${weight}kg × ${reps}`;
+        if (isWorking) {
+          // Only working sets contribute to weight PRs, estimated 1RM, and working volume.
+          const est1Rm =
+            weight > 0 && reps > 0
+              ? reps === 1
+                ? weight
+                : weight * (1 + reps / 30)
+              : 0;
+          const vol = weight * reps;
+
+          cur.workingSetsCount += 1;
+          cur.volume += vol;
+          if (weight > cur.maxWeight || (weight === cur.maxWeight && (weight > 0 || reps > 0))) {
+            cur.maxWeight = weight;
+            cur.bestSetLabel = `${weight}kg × ${reps}`;
+          }
+          if (est1Rm > cur.best1Rm) {
+            cur.best1Rm = est1Rm;
+          }
+        } else if (isAssisted) {
+          // Track assisted sets separately; lower assistance weight indicates stronger performance.
+          cur.assistedSetsCount += 1;
+          totalAssistedSets += 1;
+          totalAssistedVolume += weight * reps;
+
+          if (reps > 0) {
+            const isBetterForDay =
+              cur.assistedBestWeight === null ||
+              weight < cur.assistedBestWeight ||
+              (weight === cur.assistedBestWeight && reps > cur.assistedBestReps);
+            if (isBetterForDay) {
+              cur.assistedBestWeight = weight;
+              cur.assistedBestReps = reps;
+              cur.assistedBestSetLabel = `${weight}kg assist × ${reps}`;
+            }
+
+            const isBetterOverall =
+              overallBestAssistedWeight === null ||
+              weight < overallBestAssistedWeight ||
+              (weight === overallBestAssistedWeight && reps > overallBestAssistedReps);
+            if (isBetterOverall) {
+              overallBestAssistedWeight = weight;
+              overallBestAssistedReps = reps;
+              overallBestAssistedLabel = `${weight}kg assist × ${reps}`;
+            }
+          }
         }
-        if (est1Rm > cur.best1Rm) {
-          cur.best1Rm = est1Rm;
-        }
+        // Warm-up sets are excluded from PRs, estimated 1RM, and working volume.
+
         dayMap.set(dateKey, cur);
       }
     }
@@ -373,7 +594,13 @@ export const WorkoutTrendsTab: React.FC = () => {
         maxWeightKg: Number(v.maxWeight.toFixed(1)),
         est1RmKg: Number(v.best1Rm.toFixed(1)),
         volumeKg: Math.round(v.volume),
-        bestSetLabel: v.bestSetLabel,
+        bestSetLabel:
+          v.bestSetLabel || (v.assistedSetsCount > 0 ? v.assistedBestSetLabel || 'Assisted only' : 'Warm-up only'),
+        workingSetsCount: v.workingSetsCount,
+        assistedSetsCount: v.assistedSetsCount,
+        assistedBestWeightKg: v.assistedBestWeight !== null ? Number(v.assistedBestWeight.toFixed(1)) : null,
+        assistedBestSetLabel: v.assistedBestSetLabel,
+        sessionsCount: v.sessionIds.size,
       }));
 
     return {
@@ -382,10 +609,16 @@ export const WorkoutTrendsTab: React.FC = () => {
         bestWeight: sortedDays.reduce((m, d) => Math.max(m, d.maxWeightKg), 0),
         best1Rm: sortedDays.reduce((m, d) => Math.max(m, d.est1RmKg), 0),
         totalVolume: sortedDays.reduce((s, d) => s + d.volumeKg, 0),
-        sessionsCount: sortedDays.length,
+        sessionsCount: allSessionIds.size,
+        activeDays: sortedDays.length,
+        assistedSetsCount: totalAssistedSets,
+        assistedVolume: Math.round(totalAssistedVolume),
+        bestAssistedWeight:
+          overallBestAssistedWeight !== null ? Number(overallBestAssistedWeight.toFixed(1)) : null,
+        bestAssistedSetLabel: overallBestAssistedLabel,
       },
     };
-  }, [filteredSessions, selectedStrengthEx]);
+  }, [serverAnalytics, filteredSessions, selectedStrengthEx]);
 
   if (loading) {
     return (
@@ -505,6 +738,9 @@ export const WorkoutTrendsTab: React.FC = () => {
               </div>
               <div className="text-[11px] text-surface-500 dark:text-surface-400 mt-0.5">
                 {formatPace(cardioSummary.avgSpeedKmh)}
+                {cardioSummary.pacedMin > 0 && cardioSummary.pacedMin < cardioSummary.totalMin
+                  ? ` (${cardioSummary.pacedMin} min paced)`
+                  : ''}
               </div>
             </div>
             <div className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 p-4">
@@ -523,7 +759,7 @@ export const WorkoutTrendsTab: React.FC = () => {
                 {cardioSummary.totalMin} <span className="text-xs font-normal text-surface-500">min</span>
               </div>
               <div className="text-[11px] text-surface-500 dark:text-surface-400 mt-0.5">
-                Across {cardioSummary.activeDays} day{cardioSummary.activeDays === 1 ? '' : 's'}
+                {cardioSummary.sessionsCount} session{cardioSummary.sessionsCount === 1 ? '' : 's'} · {cardioSummary.activeDays} day{cardioSummary.activeDays === 1 ? '' : 's'}
               </div>
             </div>
           </div>
@@ -839,8 +1075,27 @@ export const WorkoutTrendsTab: React.FC = () => {
               <div className="text-2xl font-bold text-surface-900 dark:text-surface-100 mt-1 font-mono">
                 {strengthSummary.sessionsCount}
               </div>
+              <div className="text-[11px] text-surface-500 dark:text-surface-400 mt-0.5">
+                {strengthSummary.activeDays} active day{strengthSummary.activeDays === 1 ? '' : 's'}
+              </div>
             </div>
           </div>
+
+          {strengthSummary.assistedSetsCount > 0 && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="text-amber-700 dark:text-amber-300 font-semibold">
+                Assisted sets tracked separately ({strengthSummary.assistedSetsCount} set{strengthSummary.assistedSetsCount === 1 ? '' : 's'})
+                <span className="font-normal text-surface-600 dark:text-surface-400 ml-1.5">
+                  — excluded from Best Weight, Est. 1RM, and Working Volume
+                </span>
+              </div>
+              {strengthSummary.bestAssistedSetLabel && (
+                <div className="font-mono font-bold text-amber-700 dark:text-amber-300 shrink-0">
+                  Lowest assistance: {strengthSummary.bestAssistedSetLabel}
+                </div>
+              )}
+            </div>
+          )}
 
           {strengthDays.length === 0 ? (
             <div className="text-center py-14 border-2 border-dashed border-surface-200 dark:border-surface-800 rounded-2xl">
@@ -858,7 +1113,7 @@ export const WorkoutTrendsTab: React.FC = () => {
                       Top Weight Over Days (kg)
                     </h4>
                     <p className="text-[11px] text-surface-500 dark:text-surface-400">
-                      Heaviest completed set per session
+                      Heaviest working set per day (excludes warm-up &amp; assisted)
                     </p>
                   </div>
                   {hoveredStrengthIdx !== null && strengthDays[hoveredStrengthIdx] && (

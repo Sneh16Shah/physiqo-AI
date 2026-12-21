@@ -50,6 +50,9 @@ public class WorkoutSession extends AuditableEntity {
     private String notes;
     private Integer rating; // 1-5
 
+    @Column(name = "idempotency_key", length = 128)
+    private String idempotencyKey;
+
     @OneToMany(mappedBy = "session", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     @OrderBy("setNumber ASC")
     @Builder.Default

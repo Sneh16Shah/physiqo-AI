@@ -1,9 +1,14 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"math"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +18,197 @@ import (
 	"github.com/physiqo/backend-go/internal/db"
 	"github.com/physiqo/backend-go/internal/middleware"
 )
+
+type sessionCursor struct {
+	StartedAt time.Time `json:"startedAt"`
+	ID        uuid.UUID `json:"id"`
+}
+
+func encodeSessionCursor(startedAt time.Time, id uuid.UUID) string {
+	raw, _ := json.Marshal(sessionCursor{
+		StartedAt: startedAt.UTC(),
+		ID:        id,
+	})
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+func decodeSessionCursor(encoded string) (sessionCursor, error) {
+	var cur sessionCursor
+	trimmed := strings.TrimSpace(encoded)
+	if trimmed == "" {
+		return cur, errors.New("empty cursor")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(trimmed)
+	if err != nil {
+		return cur, err
+	}
+	if err := json.Unmarshal(raw, &cur); err != nil {
+		return cur, err
+	}
+	if cur.StartedAt.IsZero() || cur.ID == uuid.Nil {
+		return cur, errors.New("invalid cursor fields")
+	}
+	return cur, nil
+}
+
+func parseOptionalRFC3339(raw string) (*time.Time, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, trimmed)
+	if err != nil {
+		return nil, err
+	}
+	utc := t.UTC()
+	return &utc, nil
+}
+
+func roundTo(val float64, decimals int) float64 {
+	if math.IsNaN(val) || math.IsInf(val, 0) {
+		return 0
+	}
+	pow := math.Pow(10, float64(decimals))
+	return math.Round(val*pow) / pow
+}
+
+func isCardioSQL(alias string) string {
+	return `(UPPER(` + alias + `.category) = 'CARDIO'
+		OR LOWER(` + alias + `.name) LIKE '%treadmill%'
+		OR LOWER(` + alias + `.name) LIKE '%cycle%'
+		OR LOWER(` + alias + `.name) LIKE '%cycling%'
+		OR LOWER(` + alias + `.name) LIKE '%bike%'
+		OR LOWER(` + alias + `.name) LIKE '%step up%'
+		OR LOWER(` + alias + `.name) LIKE '%step-up%'
+		OR LOWER(` + alias + `.name) LIKE '%step down%'
+		OR LOWER(` + alias + `.name) LIKE '%stair%'
+		OR LOWER(` + alias + `.name) ~ '\m(run|running|jog|jogging|sprint|walk|walking)\M')`
+}
+
+func isCardioExerciseNameGo(name, category string) bool {
+	if strings.EqualFold(category, "CARDIO") {
+		return true
+	}
+	n := strings.ToLower(name)
+	for _, kw := range []string{"treadmill", "cycle", "cycling", "bike", "step up", "step-up", "step down", "stair", "run", "running", "jog", "jogging", "sprint", "walk", "walking"} {
+		if strings.Contains(n, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+type setRow struct {
+	SessionID       uuid.UUID
+	ID              uuid.UUID
+	SetNumber       int
+	SetType         string
+	WeightKg        *float64
+	Reps            *int
+	RPE             *float64
+	DurationSeconds *int
+	DistanceMeters  *float64
+	SpeedKph        *float64
+	InclinePercent  *float64
+	Notes           *string
+	Completed       bool
+	ExerciseID      uuid.UUID
+	ExerciseName    string
+	ExerciseCat     string
+}
+
+func groupSetsBySession(rows []setRow) map[uuid.UUID][]map[string]any {
+	grouped := make(map[uuid.UUID][]map[string]any)
+	for _, s := range rows {
+		grouped[s.SessionID] = append(grouped[s.SessionID], map[string]any{
+			"id":              s.ID,
+			"setNumber":       s.SetNumber,
+			"setType":         s.SetType,
+			"weightKg":        s.WeightKg,
+			"reps":            s.Reps,
+			"rpe":             s.RPE,
+			"durationSeconds": s.DurationSeconds,
+			"distanceMeters":  s.DistanceMeters,
+			"speedKph":        s.SpeedKph,
+			"inclinePercent":  s.InclinePercent,
+			"notes":           s.Notes,
+			"completed":       s.Completed,
+			"exerciseName":    s.ExerciseName,
+			"exercise": map[string]any{
+				"id":       s.ExerciseID,
+				"name":     s.ExerciseName,
+				"category": s.ExerciseCat,
+			},
+		})
+	}
+	return grouped
+}
+
+// OptionalField distinguishes three JSON states:
+//   - Set == false: field was omitted from the JSON payload (leave DB value unchanged)
+//   - Set == true, Valid == false: field was explicitly set to null (clear DB value to NULL)
+//   - Set == true, Valid == true: field was set to a concrete Value
+type OptionalField[T any] struct {
+	Set   bool
+	Valid bool
+	Value T
+}
+
+func (o *OptionalField[T]) UnmarshalJSON(data []byte) error {
+	o.Set = true
+	trimmed := bytes.TrimSpace(data)
+	if bytes.Equal(trimmed, []byte("null")) {
+		o.Valid = false
+		var zero T
+		o.Value = zero
+		return nil
+	}
+	var val T
+	if err := json.Unmarshal(trimmed, &val); err != nil {
+		return err
+	}
+	o.Valid = true
+	o.Value = val
+	return nil
+}
+
+// resolveSessionRating applies three-state semantics for workout session rating:
+//   - omitted: updateRating=false (keep existing DB value)
+//   - explicit null: updateRating=true, ratingVal=nil (clear DB value to NULL)
+//   - 0: treated as explicit clear for backwards compatibility (updateRating=true, ratingVal=nil)
+//   - 1..5: updateRating=true, ratingVal=&value
+//   - <0 or >5: validation error
+func resolveSessionRating(field OptionalField[int]) (updateRating bool, ratingVal *int, ok bool) {
+	if !field.Set {
+		return false, nil, true
+	}
+	if !field.Valid {
+		return true, nil, true
+	}
+	if field.Value == 0 {
+		return true, nil, true
+	}
+	if field.Value < 1 || field.Value > 5 {
+		return false, nil, false
+	}
+	v := field.Value
+	return true, &v, true
+}
+
+// resolveSessionVolume applies three-state semantics for totalVolumeKg:
+//   - omitted: updateVolume=false
+//   - explicit null or negative sentinel (<0): updateVolume=true, volumeVal=nil
+//   - >=0: updateVolume=true, volumeVal=&value
+func resolveSessionVolume(field OptionalField[float64]) (updateVolume bool, volumeVal *float64) {
+	if !field.Set {
+		return false, nil
+	}
+	if !field.Valid || field.Value < 0 {
+		return true, nil
+	}
+	v := field.Value
+	return true, &v
+}
 
 type WorkoutHandler struct {
 	Store *db.Store
@@ -676,18 +872,75 @@ func (h *WorkoutHandler) ListSessions(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Missing user context")
 		return
 	}
-	limit := 100
-	if sz, err := strconv.Atoi(r.URL.Query().Get("size")); err == nil && sz > 0 && sz <= 500 {
+	q := r.URL.Query()
+	limit := 20
+	if sz, err := strconv.Atoi(q.Get("size")); err == nil && sz > 0 && sz <= 500 {
 		limit = sz
 	}
-	rows, err := h.Store.PG.Query(r.Context(),
-		`SELECT id, plan_id, day_id, session_name, started_at, completed_at, duration_minutes, total_volume_kg, rating, notes
-		 FROM workout_sessions
-		 WHERE user_id=$1
-		 ORDER BY started_at DESC
-		 LIMIT $2`,
-		uid, limit,
-	)
+
+	fromTime, err := parseOptionalRFC3339(q.Get("from"))
+	if err != nil {
+		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid 'from' timestamp")
+		return
+	}
+	toTime, err := parseOptionalRFC3339(q.Get("to"))
+	if err != nil {
+		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid 'to' timestamp")
+		return
+	}
+
+	cursorParam := strings.TrimSpace(q.Get("cursor"))
+	var hasCursor bool
+	var cursorTime time.Time
+	var cursorID uuid.UUID
+	page := 0
+	offset := 0
+	if cursorParam != "" {
+		cur, err := decodeSessionCursor(cursorParam)
+		if err != nil {
+			middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid cursor")
+			return
+		}
+		hasCursor = true
+		cursorTime = cur.StartedAt
+		cursorID = cur.ID
+	} else if pStr := strings.TrimSpace(q.Get("page")); pStr != "" {
+		parsedPage, err := strconv.Atoi(pStr)
+		if err != nil || parsedPage < 0 {
+			middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid page number")
+			return
+		}
+		page = parsedPage
+		offset = page * limit
+	}
+
+	// Fetch limit + 1 to determine hasMore/nextCursor without an extra COUNT query.
+	fetchLimit := limit + 1
+	var rows pgx.Rows
+	if hasCursor {
+		rows, err = h.Store.PG.Query(r.Context(),
+			`SELECT id, plan_id, day_id, session_name, started_at, completed_at, duration_minutes, total_volume_kg, rating, notes
+			 FROM workout_sessions
+			 WHERE user_id = $1
+			   AND ($2::timestamptz IS NULL OR started_at >= $2)
+			   AND ($3::timestamptz IS NULL OR started_at <= $3)
+			   AND (started_at, id) < ($4, $5)
+			 ORDER BY started_at DESC, id DESC
+			 LIMIT $6`,
+			uid, fromTime, toTime, cursorTime, cursorID, fetchLimit,
+		)
+	} else {
+		rows, err = h.Store.PG.Query(r.Context(),
+			`SELECT id, plan_id, day_id, session_name, started_at, completed_at, duration_minutes, total_volume_kg, rating, notes
+			 FROM workout_sessions
+			 WHERE user_id = $1
+			   AND ($2::timestamptz IS NULL OR started_at >= $2)
+			   AND ($3::timestamptz IS NULL OR started_at <= $3)
+			 ORDER BY started_at DESC, id DESC
+			 LIMIT $4 OFFSET $5`,
+			uid, fromTime, toTime, fetchLimit, offset,
+		)
+	}
 	if err != nil {
 		middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to fetch workout sessions")
 		return
@@ -695,6 +948,9 @@ func (h *WorkoutHandler) ListSessions(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 
 	sessions := []map[string]any{}
+	sessionIDs := []uuid.UUID{}
+	var lastStartedAt time.Time
+	var lastID uuid.UUID
 	for rows.Next() {
 		var id uuid.UUID
 		var planID, dayID *uuid.UUID
@@ -718,12 +974,495 @@ func (h *WorkoutHandler) ListSessions(w http.ResponseWriter, r *http.Request) {
 				"notes":           notes,
 				"sets":            []map[string]any{},
 			})
+			sessionIDs = append(sessionIDs, id)
+			lastStartedAt = startedAt
+			lastID = id
 		}
 	}
-	for i, s := range sessions {
-		sessions[i]["sets"] = h.loadSessionSets(r.Context(), s["id"].(uuid.UUID))
+
+	hasMore := false
+	var nextCursor *string
+	if len(sessions) > limit {
+		hasMore = true
+		sessions = sessions[:limit]
+		sessionIDs = sessionIDs[:limit]
+		lastStartedAt = sessions[limit-1]["startedAt"].(time.Time)
+		lastID = sessions[limit-1]["id"].(uuid.UUID)
+		c := encodeSessionCursor(lastStartedAt, lastID)
+		nextCursor = &c
+	} else if len(sessions) > 0 && hasCursor {
+		_ = lastStartedAt
+		_ = lastID
 	}
-	middleware.WriteJSON(w, http.StatusOK, map[string]any{"content": sessions})
+
+	// Single batched query for all sets belonging to the fetched sessions (no N+1).
+	if len(sessionIDs) > 0 {
+		setsBySession, err := h.loadSetsForSessions(r.Context(), sessionIDs)
+		if err != nil {
+			middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to fetch exercise sets")
+			return
+		}
+		for i, s := range sessions {
+			sid := s["id"].(uuid.UUID)
+			if list, ok := setsBySession[sid]; ok {
+				sessions[i]["sets"] = list
+			}
+		}
+	}
+
+	middleware.WriteJSON(w, http.StatusOK, map[string]any{
+		"content":    sessions,
+		"nextCursor": nextCursor,
+		"hasMore":    hasMore,
+		"size":       limit,
+		"page":       page,
+		"last":       !hasMore,
+	})
+}
+
+func (h *WorkoutHandler) GetWorkoutAnalytics(w http.ResponseWriter, r *http.Request) {
+	uid, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		middleware.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Missing user context")
+		return
+	}
+	q := r.URL.Query()
+	fromTime, err := parseOptionalRFC3339(q.Get("from"))
+	if err != nil {
+		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid 'from' timestamp")
+		return
+	}
+	toTime, err := parseOptionalRFC3339(q.Get("to"))
+	if err != nil {
+		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid 'to' timestamp")
+		return
+	}
+	cardioFilter := strings.TrimSpace(q.Get("cardioFilter"))
+	if cardioFilter == "" {
+		cardioFilter = "ALL"
+	}
+	strengthExercise := strings.TrimSpace(q.Get("strengthExercise"))
+
+	// 1. Discover all distinct cardio and strength exercise names across ALL history.
+	exRows, err := h.Store.PG.Query(r.Context(),
+		`SELECT e.name, e.category, COUNT(*) AS cnt
+		 FROM exercise_sets s
+		 JOIN workout_sessions ws ON ws.id = s.session_id
+		 JOIN exercises e ON e.id = s.exercise_id
+		 WHERE ws.user_id = $1
+		   AND s.completed = true
+		 GROUP BY e.name, e.category`,
+		uid,
+	)
+	if err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to fetch exercise catalog")
+		return
+	}
+	cardioSet := make(map[string]struct{})
+	strengthCounts := make(map[string]int)
+	for exRows.Next() {
+		var name, cat string
+		var cnt int
+		if err := exRows.Scan(&name, &cat, &cnt); err == nil {
+			if isCardioExerciseNameGo(name, cat) {
+				cardioSet[name] = struct{}{}
+			} else {
+				strengthCounts[name] += cnt
+			}
+		}
+	}
+	exRows.Close()
+
+	cardioNames := make([]string, 0, len(cardioSet))
+	for n := range cardioSet {
+		cardioNames = append(cardioNames, n)
+	}
+	sort.Strings(cardioNames)
+
+	type nameCount struct {
+		name  string
+		count int
+	}
+	strengthList := make([]nameCount, 0, len(strengthCounts))
+	for n, c := range strengthCounts {
+		strengthList = append(strengthList, nameCount{name: n, count: c})
+	}
+	sort.Slice(strengthList, func(i, j int) bool {
+		if strengthList[i].count != strengthList[j].count {
+			return strengthList[i].count > strengthList[j].count
+		}
+		return strengthList[i].name < strengthList[j].name
+	})
+	strengthNames := make([]string, 0, len(strengthList))
+	for _, sc := range strengthList {
+		strengthNames = append(strengthNames, sc.name)
+	}
+	if strengthExercise == "" && len(strengthNames) > 0 {
+		strengthExercise = strengthNames[0]
+	}
+
+	var cardioFilterPtr *string
+	if cardioFilter != "" && !strings.EqualFold(cardioFilter, "ALL") {
+		cardioFilterPtr = &cardioFilter
+	}
+
+	// 2. Cardio daily aggregation + exact overall summary directly in PostgreSQL.
+	cardioQuery := `
+		WITH cardio_sets AS (
+			SELECT
+				ws.id AS session_id,
+				TO_CHAR(COALESCE(ws.started_at, ws.completed_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date_key,
+				COALESCE(s.duration_seconds, 0)::double precision AS dur_s,
+				CASE
+					WHEN COALESCE(s.distance_meters, 0) > 0 THEN s.distance_meters::double precision / 1000.0
+					WHEN COALESCE(s.speed_kph, 0) > 0 AND COALESCE(s.duration_seconds, 0) > 0
+						THEN s.speed_kph::double precision * (s.duration_seconds::double precision / 3600.0)
+					ELSE 0
+				END AS eff_dist_km,
+				CASE
+					WHEN COALESCE(s.speed_kph, 0) > 0 THEN s.speed_kph::double precision
+					WHEN COALESCE(s.distance_meters, 0) > 0 AND COALESCE(s.duration_seconds, 0) > 0
+						THEN (s.distance_meters::double precision / 1000.0) / (s.duration_seconds::double precision / 3600.0)
+					ELSE 0
+				END AS eff_speed_kph,
+				s.incline_percent::double precision AS incline_pct,
+				CASE
+					WHEN (
+						COALESCE(s.distance_meters, 0) > 0
+						OR (COALESCE(s.speed_kph, 0) > 0 AND COALESCE(s.duration_seconds, 0) > 0)
+					) AND COALESCE(s.duration_seconds, 0) > 0
+						THEN true
+					ELSE false
+				END AS has_pace_pair
+			FROM exercise_sets s
+			JOIN workout_sessions ws ON ws.id = s.session_id
+			JOIN exercises e ON e.id = s.exercise_id
+			WHERE ws.user_id = $1
+			  AND s.completed = true
+			  AND ($2::timestamptz IS NULL OR COALESCE(ws.started_at, ws.completed_at) >= $2)
+			  AND ($3::timestamptz IS NULL OR COALESCE(ws.started_at, ws.completed_at) <= $3)
+			  AND ` + isCardioSQL("e") + `
+			  AND ($4::text IS NULL OR e.name = $4)
+		)
+		SELECT
+			date_key,
+			COALESCE(SUM(eff_dist_km), 0) AS total_km,
+			COALESCE(SUM(dur_s), 0) AS total_dur_s,
+			COALESCE(SUM(CASE WHEN has_pace_pair THEN eff_dist_km ELSE 0 END), 0) AS paced_km,
+			COALESCE(SUM(CASE WHEN has_pace_pair THEN dur_s ELSE 0 END), 0) AS paced_dur_s,
+			COALESCE(SUM(CASE WHEN NOT has_pace_pair AND eff_speed_kph > 0 AND dur_s > 0 THEN eff_speed_kph * dur_s ELSE 0 END), 0) AS speed_weighted_sum,
+			COALESCE(SUM(CASE WHEN NOT has_pace_pair AND eff_speed_kph > 0 AND dur_s > 0 THEN dur_s ELSE 0 END), 0) AS speed_dur_s,
+			COALESCE(AVG(CASE WHEN NOT has_pace_pair AND eff_speed_kph > 0 THEN eff_speed_kph END), 0) AS speed_simple_avg,
+			COALESCE(MAX(eff_speed_kph), 0) AS peak_speed_kph,
+			AVG(incline_pct) AS avg_incline_pct,
+			COUNT(DISTINCT session_id) AS sessions_count
+		FROM cardio_sets
+		WHERE eff_dist_km > 0 OR eff_speed_kph > 0 OR dur_s > 0
+		GROUP BY date_key
+		ORDER BY date_key ASC`
+
+	cRows, err := h.Store.PG.Query(r.Context(), cardioQuery, uid, fromTime, toTime, cardioFilterPtr)
+	if err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to aggregate cardio analytics")
+		return
+	}
+	defer cRows.Close()
+
+	cardioDays := []map[string]any{}
+	var sumTotalKm, sumTotalDurS, sumPacedKm, sumPacedDurS, sumSpeedWeighted, sumSpeedDurS, peakSpeedAll float64
+	var simpleSpeedDays []float64
+	var cardioSessionsTotal int
+
+	for cRows.Next() {
+		var dateKey string
+		var totalKm, totalDurS, pacedKm, pacedDurS, speedWeighted, speedDurS, speedSimpleAvg, peakSpd float64
+		var avgIncline *float64
+		var sessCnt int
+		if err := cRows.Scan(&dateKey, &totalKm, &totalDurS, &pacedKm, &pacedDurS, &speedWeighted, &speedDurS, &speedSimpleAvg, &peakSpd, &avgIncline, &sessCnt); err == nil {
+			avgSpd := 0.0
+			if pacedKm > 0 && pacedDurS > 0 {
+				avgSpd = pacedKm / (pacedDurS / 3600.0)
+			} else if speedDurS > 0 {
+				avgSpd = speedWeighted / speedDurS
+			} else if speedSimpleAvg > 0 {
+				avgSpd = speedSimpleAvg
+			}
+			var inclineOut *float64
+			if avgIncline != nil {
+				v := roundTo(*avgIncline, 1)
+				inclineOut = &v
+			}
+			cardioDays = append(cardioDays, map[string]any{
+				"dateKey":              dateKey,
+				"distanceKm":           roundTo(totalKm, 2),
+				"avgSpeedKmh":          roundTo(avgSpd, 1),
+				"peakSpeedKmh":         roundTo(peakSpd, 1),
+				"durationMinutes":      int(math.Round(totalDurS / 60.0)),
+				"pacedDurationMinutes": int(math.Round(pacedDurS / 60.0)),
+				"avgInclinePct":        inclineOut,
+				"sessionsCount":        sessCnt,
+			})
+			sumTotalKm += totalKm
+			sumTotalDurS += totalDurS
+			sumPacedKm += pacedKm
+			sumPacedDurS += pacedDurS
+			sumSpeedWeighted += speedWeighted
+			sumSpeedDurS += speedDurS
+			if speedSimpleAvg > 0 {
+				simpleSpeedDays = append(simpleSpeedDays, speedSimpleAvg)
+			}
+			if peakSpd > peakSpeedAll {
+				peakSpeedAll = peakSpd
+			}
+			cardioSessionsTotal += sessCnt
+		}
+	}
+	cRows.Close()
+
+	overallAvgSpeed := 0.0
+	if sumPacedKm > 0 && sumPacedDurS > 0 {
+		overallAvgSpeed = sumPacedKm / (sumPacedDurS / 3600.0)
+	} else if sumSpeedDurS > 0 {
+		overallAvgSpeed = sumSpeedWeighted / sumSpeedDurS
+	} else if len(simpleSpeedDays) > 0 {
+		sum := 0.0
+		for _, v := range simpleSpeedDays {
+			sum += v
+		}
+		overallAvgSpeed = sum / float64(len(simpleSpeedDays))
+	}
+
+	// Exact distinct cardio session count across full range
+	_ = h.Store.PG.QueryRow(r.Context(),
+		`SELECT COUNT(DISTINCT ws.id)
+		 FROM exercise_sets s
+		 JOIN workout_sessions ws ON ws.id = s.session_id
+		 JOIN exercises e ON e.id = s.exercise_id
+		 WHERE ws.user_id = $1
+		   AND s.completed = true
+		   AND ($2::timestamptz IS NULL OR COALESCE(ws.started_at, ws.completed_at) >= $2)
+		   AND ($3::timestamptz IS NULL OR COALESCE(ws.started_at, ws.completed_at) <= $3)
+		   AND `+isCardioSQL("e")+`
+		   AND ($4::text IS NULL OR e.name = $4)
+		   AND (COALESCE(s.distance_meters, 0) > 0 OR COALESCE(s.speed_kph, 0) > 0 OR COALESCE(s.duration_seconds, 0) > 0)`,
+		uid, fromTime, toTime, cardioFilterPtr,
+	).Scan(&cardioSessionsTotal)
+
+	// 3. Recent 20 cardio logs
+	logRows, err := h.Store.PG.Query(r.Context(),
+		`SELECT s.id,
+		        TO_CHAR(COALESCE(ws.started_at, ws.completed_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date_key,
+		        e.name,
+		        COALESCE(s.distance_meters, 0)::double precision,
+		        COALESCE(s.speed_kph, 0)::double precision,
+		        COALESCE(s.duration_seconds, 0),
+		        s.incline_percent::double precision
+		 FROM exercise_sets s
+		 JOIN workout_sessions ws ON ws.id = s.session_id
+		 JOIN exercises e ON e.id = s.exercise_id
+		 WHERE ws.user_id = $1
+		   AND s.completed = true
+		   AND ($2::timestamptz IS NULL OR COALESCE(ws.started_at, ws.completed_at) >= $2)
+		   AND ($3::timestamptz IS NULL OR COALESCE(ws.started_at, ws.completed_at) <= $3)
+		   AND `+isCardioSQL("e")+`
+		   AND ($4::text IS NULL OR e.name = $4)
+		   AND (COALESCE(s.distance_meters, 0) > 0 OR COALESCE(s.speed_kph, 0) > 0 OR COALESCE(s.duration_seconds, 0) > 0)
+		 ORDER BY COALESCE(ws.started_at, ws.completed_at) DESC, s.created_at DESC
+		 LIMIT 20`,
+		uid, fromTime, toTime, cardioFilterPtr,
+	)
+	cardioLogs := []map[string]any{}
+	if err == nil {
+		for logRows.Next() {
+			var id uuid.UUID
+			var dateKey, exName string
+			var distM, speedKph float64
+			var durSec int
+			var incline *float64
+			if err := logRows.Scan(&id, &dateKey, &exName, &distM, &speedKph, &durSec, &incline); err == nil {
+				distKm := distM / 1000.0
+				durMin := float64(durSec) / 60.0
+				if distKm == 0 && speedKph > 0 && durMin > 0 {
+					distKm = speedKph * (durMin / 60.0)
+				}
+				if speedKph == 0 && distKm > 0 && durMin > 0 {
+					speedKph = distKm / (durMin / 60.0)
+				}
+				cardioLogs = append(cardioLogs, map[string]any{
+					"id":              id,
+					"dateKey":         dateKey,
+					"exerciseName":    exName,
+					"distanceKm":      roundTo(distKm, 2),
+					"speedKmh":        roundTo(speedKph, 1),
+					"durationMinutes": roundTo(durMin, 1),
+					"inclinePct":      incline,
+				})
+			}
+		}
+		logRows.Close()
+	}
+
+	// 4. Strength daily aggregation + exact overall summary directly in PostgreSQL.
+	strengthDays := []map[string]any{}
+	strengthSummary := map[string]any{
+		"bestWeight":           0.0,
+		"best1Rm":              0.0,
+		"totalVolume":          0,
+		"sessionsCount":        0,
+		"activeDays":           0,
+		"assistedSetsCount":    0,
+		"assistedVolume":       0,
+		"bestAssistedWeight":   nil,
+		"bestAssistedSetLabel": "",
+	}
+	if strengthExercise != "" {
+		sRows, err := h.Store.PG.Query(r.Context(),
+			`WITH str_sets AS (
+				SELECT
+					ws.id AS session_id,
+					TO_CHAR(COALESCE(ws.started_at, ws.completed_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date_key,
+					COALESCE(s.weight_kg, 0)::double precision AS w,
+					COALESCE(s.reps, 0) AS r,
+					UPPER(COALESCE(s.set_type, 'WORKING')) AS stype
+				FROM exercise_sets s
+				JOIN workout_sessions ws ON ws.id = s.session_id
+				JOIN exercises e ON e.id = s.exercise_id
+				WHERE ws.user_id = $1
+				  AND s.completed = true
+				  AND e.name = $2
+				  AND ($3::timestamptz IS NULL OR COALESCE(ws.started_at, ws.completed_at) >= $3)
+				  AND ($4::timestamptz IS NULL OR COALESCE(ws.started_at, ws.completed_at) <= $4)
+			)
+			SELECT
+				date_key,
+				COALESCE(MAX(CASE WHEN stype NOT IN ('WARMUP', 'ASSISTED') THEN w END), 0) AS max_w,
+				COALESCE(MAX(CASE WHEN stype NOT IN ('WARMUP', 'ASSISTED') AND w > 0 AND r > 0
+					THEN CASE WHEN r = 1 THEN w ELSE w * (1 + r / 30.0) END END), 0) AS best_1rm,
+				COALESCE(SUM(CASE WHEN stype NOT IN ('WARMUP', 'ASSISTED') THEN w * r ELSE 0 END), 0) AS vol_kg,
+				COUNT(*) FILTER (WHERE stype NOT IN ('WARMUP', 'ASSISTED')) AS working_sets,
+				COUNT(*) FILTER (WHERE stype = 'ASSISTED') AS assisted_sets,
+				COALESCE(SUM(CASE WHEN stype = 'ASSISTED' THEN w * r ELSE 0 END), 0) AS assisted_vol,
+				MIN(CASE WHEN stype = 'ASSISTED' AND r > 0 THEN w END) AS min_assist_w,
+				COUNT(DISTINCT session_id) AS sessions_count,
+				(SELECT r FROM str_sets ss2 WHERE ss2.date_key = str_sets.date_key AND ss2.stype NOT IN ('WARMUP', 'ASSISTED') ORDER BY ss2.w DESC, ss2.r DESC LIMIT 1) AS best_w_reps,
+				(SELECT r FROM str_sets ss3 WHERE ss3.date_key = str_sets.date_key AND ss3.stype = 'ASSISTED' AND ss3.r > 0 ORDER BY ss3.w ASC, ss3.r DESC LIMIT 1) AS best_assist_reps
+			FROM str_sets
+			GROUP BY date_key
+			ORDER BY date_key ASC`,
+			uid, strengthExercise, fromTime, toTime,
+		)
+		if err == nil {
+			defer sRows.Close()
+			var bestWeight, best1Rm, totalVol, totalAssistedVol float64
+			var totalAssistedSets int
+			var bestAssistW *float64
+			var bestAssistReps int
+			var bestAssistLabel string
+
+			for sRows.Next() {
+				var dateKey string
+				var maxW, day1Rm, dayVol, dayAssistVol float64
+				var workingCnt, assistCnt, sessCnt int
+				var minAssistW *float64
+				var bestWReps, dayAssistReps *int
+				if err := sRows.Scan(&dateKey, &maxW, &day1Rm, &dayVol, &workingCnt, &assistCnt, &dayAssistVol, &minAssistW, &sessCnt, &bestWReps, &dayAssistReps); err == nil {
+					dayAssistLabel := ""
+					if minAssistW != nil && dayAssistReps != nil {
+						dayAssistLabel = strconv.FormatFloat(roundTo(*minAssistW, 1), 'f', -1, 64) + "kg assist × " + strconv.Itoa(*dayAssistReps)
+					}
+					bestSetLabel := "Warm-up only"
+					if workingCnt > 0 && bestWReps != nil {
+						bestSetLabel = strconv.FormatFloat(roundTo(maxW, 1), 'f', -1, 64) + "kg × " + strconv.Itoa(*bestWReps)
+					} else if assistCnt > 0 {
+						if dayAssistLabel != "" {
+							bestSetLabel = dayAssistLabel
+						} else {
+							bestSetLabel = "Assisted only"
+						}
+					}
+					var dayAssistOut *float64
+					if minAssistW != nil {
+						v := roundTo(*minAssistW, 1)
+						dayAssistOut = &v
+					}
+					strengthDays = append(strengthDays, map[string]any{
+						"dateKey":              dateKey,
+						"maxWeightKg":          roundTo(maxW, 1),
+						"est1RmKg":             roundTo(day1Rm, 1),
+						"volumeKg":             int(math.Round(dayVol)),
+						"bestSetLabel":         bestSetLabel,
+						"workingSetsCount":     workingCnt,
+						"assistedSetsCount":    assistCnt,
+						"assistedBestWeightKg": dayAssistOut,
+						"assistedBestSetLabel": dayAssistLabel,
+						"sessionsCount":        sessCnt,
+					})
+					if maxW > bestWeight {
+						bestWeight = maxW
+					}
+					if day1Rm > best1Rm {
+						best1Rm = day1Rm
+					}
+					totalVol += dayVol
+					totalAssistedSets += assistCnt
+					totalAssistedVol += dayAssistVol
+					if minAssistW != nil && dayAssistReps != nil {
+						if bestAssistW == nil || *minAssistW < *bestAssistW || (*minAssistW == *bestAssistW && *dayAssistReps > bestAssistReps) {
+							v := roundTo(*minAssistW, 1)
+							bestAssistW = &v
+							bestAssistReps = *dayAssistReps
+							bestAssistLabel = dayAssistLabel
+						}
+					}
+				}
+			}
+
+			var exactSessionsCount int
+			_ = h.Store.PG.QueryRow(r.Context(),
+				`SELECT COUNT(DISTINCT ws.id)
+				 FROM exercise_sets s
+				 JOIN workout_sessions ws ON ws.id = s.session_id
+				 JOIN exercises e ON e.id = s.exercise_id
+				 WHERE ws.user_id = $1
+				   AND s.completed = true
+				   AND e.name = $2
+				   AND ($3::timestamptz IS NULL OR COALESCE(ws.started_at, ws.completed_at) >= $3)
+				   AND ($4::timestamptz IS NULL OR COALESCE(ws.started_at, ws.completed_at) <= $4)`,
+				uid, strengthExercise, fromTime, toTime,
+			).Scan(&exactSessionsCount)
+
+			strengthSummary = map[string]any{
+				"bestWeight":           roundTo(bestWeight, 1),
+				"best1Rm":              roundTo(best1Rm, 1),
+				"totalVolume":          int(math.Round(totalVol)),
+				"sessionsCount":        exactSessionsCount,
+				"activeDays":           len(strengthDays),
+				"assistedSetsCount":    totalAssistedSets,
+				"assistedVolume":       int(math.Round(totalAssistedVol)),
+				"bestAssistedWeight":   bestAssistW,
+				"bestAssistedSetLabel": bestAssistLabel,
+			}
+		}
+	}
+
+	middleware.WriteJSON(w, http.StatusOK, map[string]any{
+		"cardioNames":      cardioNames,
+		"strengthNames":    strengthNames,
+		"strengthExercise": strengthExercise,
+		"cardioDays":       cardioDays,
+		"cardioSummary": map[string]any{
+			"totalKm":       roundTo(sumTotalKm, 2),
+			"totalMin":      int(math.Round(sumTotalDurS / 60.0)),
+			"pacedMin":      int(math.Round(sumPacedDurS / 60.0)),
+			"avgSpeedKmh":   roundTo(overallAvgSpeed, 1),
+			"peakSpeedKmh":  roundTo(peakSpeedAll, 1),
+			"sessionsCount": cardioSessionsTotal,
+			"activeDays":    len(cardioDays),
+		},
+		"cardioLogs":      cardioLogs,
+		"strengthDays":    strengthDays,
+		"strengthSummary": strengthSummary,
+	})
 }
 
 func (h *WorkoutHandler) CreateSession(w http.ResponseWriter, r *http.Request) {
@@ -807,13 +1546,13 @@ func (h *WorkoutHandler) UpdateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		SessionName     *string  `json:"sessionName"`
-		StartedAt       *string  `json:"startedAt"`
-		CompletedAt     *string  `json:"completedAt"`
-		DurationMinutes *int     `json:"durationMinutes"`
-		TotalVolumeKg   *float64 `json:"totalVolumeKg"`
-		Rating          *int     `json:"rating"`
-		Notes           *string  `json:"notes"`
+		SessionName     *string                `json:"sessionName"`
+		StartedAt       *string                `json:"startedAt"`
+		CompletedAt     *string                `json:"completedAt"`
+		DurationMinutes *int                   `json:"durationMinutes"`
+		TotalVolumeKg   OptionalField[float64] `json:"totalVolumeKg"`
+		Rating          OptionalField[int]     `json:"rating"`
+		Notes           *string                `json:"notes"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid session payload")
@@ -830,39 +1569,48 @@ func (h *WorkoutHandler) UpdateSession(w http.ResponseWriter, r *http.Request) {
 			completedAt = &parsed
 		}
 	}
-	var vol *float64
-	if body.TotalVolumeKg != nil && *body.TotalVolumeKg >= 0 {
-		vol = body.TotalVolumeKg
-	}
-	var rating *int
-	if body.Rating != nil && *body.Rating > 0 {
-		rating = body.Rating
+	updateVolume, vol := resolveSessionVolume(body.TotalVolumeKg)
+	updateRating, rating, validRating := resolveSessionRating(body.Rating)
+	if !validRating {
+		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Rating must be between 1 and 5, 0, or null")
+		return
 	}
 
-	tag, err := h.Store.PG.Exec(r.Context(),
+	var savedName, savedNotes *string
+	var savedStartedAt time.Time
+	var savedCompletedAt *time.Time
+	var savedDuration, savedRating *int
+	var savedVolume *float64
+	err = h.Store.PG.QueryRow(r.Context(),
 		`UPDATE workout_sessions
 		 SET session_name = COALESCE($1, session_name),
 		     started_at = COALESCE($2, started_at),
 		     completed_at = COALESCE($3, completed_at),
 		     duration_minutes = COALESCE($4, duration_minutes),
-		     total_volume_kg = COALESCE($5, total_volume_kg),
-		     rating = COALESCE($6, rating),
-		     notes = COALESCE($7, notes),
+		     total_volume_kg = CASE WHEN $5::boolean THEN $6 ELSE total_volume_kg END,
+		     rating = CASE WHEN $7::boolean THEN $8 ELSE rating END,
+		     notes = COALESCE($9, notes),
 		     updated_at = NOW()
-		 WHERE id=$8 AND user_id=$9`,
-		body.SessionName, startedAt, completedAt, body.DurationMinutes, vol, rating, body.Notes, sessionID, uid,
-	)
-	if err != nil || tag.RowsAffected() == 0 {
+		 WHERE id=$10 AND user_id=$11
+		 RETURNING session_name, started_at, completed_at, duration_minutes, total_volume_kg, rating, notes`,
+		body.SessionName, startedAt, completedAt, body.DurationMinutes,
+		updateVolume, vol,
+		updateRating, rating,
+		body.Notes, sessionID, uid,
+	).Scan(&savedName, &savedStartedAt, &savedCompletedAt, &savedDuration, &savedVolume, &savedRating, &savedNotes)
+	if err != nil {
 		middleware.WriteError(w, http.StatusNotFound, "NOT_FOUND", "Workout session not found")
 		return
 	}
 	middleware.WriteJSON(w, http.StatusOK, map[string]any{
 		"id":              sessionID,
-		"sessionName":     body.SessionName,
-		"durationMinutes": body.DurationMinutes,
-		"totalVolumeKg":   vol,
-		"rating":          rating,
-		"notes":           body.Notes,
+		"sessionName":     savedName,
+		"startedAt":       savedStartedAt,
+		"completedAt":     savedCompletedAt,
+		"durationMinutes": savedDuration,
+		"totalVolumeKg":   savedVolume,
+		"rating":          savedRating,
+		"notes":           savedNotes,
 		"sets":            h.loadSessionSets(r.Context(), sessionID),
 	})
 }
@@ -960,11 +1708,21 @@ func (h *WorkoutHandler) LogSet(w http.ResponseWriter, r *http.Request) {
 		Reps            *int     `json:"reps"`
 		RPE             *float64 `json:"rpe"`
 		DurationSeconds *int     `json:"durationSeconds"`
+		DistanceMeters  *float64 `json:"distanceMeters"`
+		SpeedKph        *float64 `json:"speedKph"`
+		InclinePercent  *float64 `json:"inclinePercent"`
 		Notes           *string  `json:"notes"`
 		Completed       *bool    `json:"completed"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid set payload")
+		return
+	}
+	if (body.DistanceMeters != nil && *body.DistanceMeters < 0) ||
+		(body.SpeedKph != nil && *body.SpeedKph < 0) ||
+		(body.InclinePercent != nil && *body.InclinePercent < 0) ||
+		(body.DurationSeconds != nil && *body.DurationSeconds < 0) {
+		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Cardio metrics must be 0 or greater")
 		return
 	}
 
@@ -989,9 +1747,9 @@ func (h *WorkoutHandler) LogSet(w http.ResponseWriter, r *http.Request) {
 
 	setID := uuid.New()
 	_, err = h.Store.PG.Exec(r.Context(),
-		`INSERT INTO exercise_sets (id, session_id, exercise_id, set_number, set_type, weight_kg, reps, rpe, duration_seconds, notes, completed, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW(), NOW())`,
-		setID, sessionID, exID, setNum, setType, body.WeightKg, body.Reps, body.RPE, body.DurationSeconds, body.Notes, completed,
+		`INSERT INTO exercise_sets (id, session_id, exercise_id, set_number, set_type, weight_kg, reps, rpe, duration_seconds, distance_meters, speed_kph, incline_percent, notes, completed, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW(), NOW())`,
+		setID, sessionID, exID, setNum, setType, body.WeightKg, body.Reps, body.RPE, body.DurationSeconds, body.DistanceMeters, body.SpeedKph, body.InclinePercent, body.Notes, completed,
 	)
 	if err != nil {
 		middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not save exercise set")
@@ -1006,6 +1764,9 @@ func (h *WorkoutHandler) LogSet(w http.ResponseWriter, r *http.Request) {
 		"reps":            body.Reps,
 		"rpe":             body.RPE,
 		"durationSeconds": body.DurationSeconds,
+		"distanceMeters":  body.DistanceMeters,
+		"speedKph":        body.SpeedKph,
+		"inclinePercent":  body.InclinePercent,
 		"notes":           body.Notes,
 		"completed":       completed,
 		"exercise": map[string]any{
@@ -1049,11 +1810,21 @@ func (h *WorkoutHandler) UpdateSet(w http.ResponseWriter, r *http.Request) {
 		Reps            *int     `json:"reps"`
 		RPE             *float64 `json:"rpe"`
 		DurationSeconds *int     `json:"durationSeconds"`
+		DistanceMeters  *float64 `json:"distanceMeters"`
+		SpeedKph        *float64 `json:"speedKph"`
+		InclinePercent  *float64 `json:"inclinePercent"`
 		Notes           *string  `json:"notes"`
 		Completed       *bool    `json:"completed"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid set payload")
+		return
+	}
+	if (body.DistanceMeters != nil && *body.DistanceMeters < 0) ||
+		(body.SpeedKph != nil && *body.SpeedKph < 0) ||
+		(body.InclinePercent != nil && *body.InclinePercent < 0) ||
+		(body.DurationSeconds != nil && *body.DurationSeconds < 0) {
+		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Cardio metrics must be 0 or greater")
 		return
 	}
 
@@ -1078,11 +1849,14 @@ func (h *WorkoutHandler) UpdateSet(w http.ResponseWriter, r *http.Request) {
 		     reps = COALESCE($4, reps),
 		     rpe = COALESCE($5, rpe),
 		     duration_seconds = COALESCE($6, duration_seconds),
-		     notes = COALESCE($7, notes),
-		     completed = COALESCE($8, completed),
+		     distance_meters = COALESCE($7, distance_meters),
+		     speed_kph = COALESCE($8, speed_kph),
+		     incline_percent = COALESCE($9, incline_percent),
+		     notes = COALESCE($10, notes),
+		     completed = COALESCE($11, completed),
 		     updated_at = NOW()
-		 WHERE id=$9 AND session_id=$10`,
-		exIDPtr, setType, body.WeightKg, body.Reps, body.RPE, body.DurationSeconds, body.Notes, body.Completed, setID, sessionID,
+		 WHERE id=$12 AND session_id=$13`,
+		exIDPtr, setType, body.WeightKg, body.Reps, body.RPE, body.DurationSeconds, body.DistanceMeters, body.SpeedKph, body.InclinePercent, body.Notes, body.Completed, setID, sessionID,
 	)
 	if err != nil || tag.RowsAffected() == 0 {
 		middleware.WriteError(w, http.StatusNotFound, "NOT_FOUND", "Exercise set not found")
@@ -1120,48 +1894,46 @@ func (h *WorkoutHandler) DeleteSet(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *WorkoutHandler) loadSessionSets(ctx context.Context, sessionID uuid.UUID) []map[string]any {
+func (h *WorkoutHandler) loadSetsForSessions(ctx context.Context, sessionIDs []uuid.UUID) (map[uuid.UUID][]map[string]any, error) {
+	if len(sessionIDs) == 0 {
+		return map[uuid.UUID][]map[string]any{}, nil
+	}
 	rows, err := h.Store.PG.Query(ctx,
-		`SELECT s.id, s.set_number, s.set_type, s.weight_kg, s.reps, s.rpe, s.duration_seconds, s.notes, s.completed, e.id, e.name, e.category
+		`SELECT s.session_id, s.id, s.set_number, s.set_type, s.weight_kg, s.reps, s.rpe,
+		        s.duration_seconds, s.distance_meters, s.speed_kph, s.incline_percent,
+		        s.notes, s.completed, e.id, e.name, e.category
 		 FROM exercise_sets s
 		 JOIN exercises e ON e.id = s.exercise_id
-		 WHERE s.session_id=$1
-		 ORDER BY s.created_at ASC, s.set_number ASC`,
-		sessionID,
+		 WHERE s.session_id = ANY($1)
+		 ORDER BY s.session_id, s.created_at ASC, s.set_number ASC`,
+		sessionIDs,
 	)
 	if err != nil {
-		return []map[string]any{}
+		return nil, err
 	}
 	defer rows.Close()
 
-	sets := []map[string]any{}
+	collected := []setRow{}
 	for rows.Next() {
-		var id, exID uuid.UUID
-		var setNum int
-		var setType, exName, exCat string
-		var weight, rpe *float64
-		var reps, durSec *int
-		var notes *string
-		var completed bool
-		if err := rows.Scan(&id, &setNum, &setType, &weight, &reps, &rpe, &durSec, &notes, &completed, &exID, &exName, &exCat); err == nil {
-			sets = append(sets, map[string]any{
-				"id":              id,
-				"setNumber":       setNum,
-				"setType":         setType,
-				"weightKg":        weight,
-				"reps":            reps,
-				"rpe":             rpe,
-				"durationSeconds": durSec,
-				"notes":           notes,
-				"completed":       completed,
-				"exerciseName":    exName,
-				"exercise": map[string]any{
-					"id":       exID,
-					"name":     exName,
-					"category": exCat,
-				},
-			})
+		var r setRow
+		if err := rows.Scan(
+			&r.SessionID, &r.ID, &r.SetNumber, &r.SetType, &r.WeightKg, &r.Reps, &r.RPE,
+			&r.DurationSeconds, &r.DistanceMeters, &r.SpeedKph, &r.InclinePercent,
+			&r.Notes, &r.Completed, &r.ExerciseID, &r.ExerciseName, &r.ExerciseCat,
+		); err == nil {
+			collected = append(collected, r)
 		}
 	}
-	return sets
+	return groupSetsBySession(collected), rows.Err()
+}
+
+func (h *WorkoutHandler) loadSessionSets(ctx context.Context, sessionID uuid.UUID) []map[string]any {
+	grouped, err := h.loadSetsForSessions(ctx, []uuid.UUID{sessionID})
+	if err != nil {
+		return []map[string]any{}
+	}
+	if list, ok := grouped[sessionID]; ok {
+		return list
+	}
+	return []map[string]any{}
 }

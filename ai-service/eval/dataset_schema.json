@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PhysiqO OCR Evaluation Dataset",
+  "description": "Schema for synthetic or consented, de-identified DEXA/InBody evaluation cases. Never include names, DOBs, clinic IDs, or unconsented patient scans.",
+  "type": "object",
+  "required": ["dataset_name", "synthetic", "cases"],
+  "properties": {
+    "dataset_name": { "type": "string" },
+    "synthetic": { "type": "boolean" },
+    "license_or_consent": { "type": "string" },
+    "cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "report_type", "ground_truth"],
+        "properties": {
+          "id": { "type": "string" },
+          "report_type": { "enum": ["INBODY", "DEXA", "BIA_SCALE"] },
+          "image_path": { "type": ["string", "null"] },
+          "height_cm": { "type": ["number", "null"] },
+          "notes": { "type": "string" },
+          "ground_truth": {
+            "type": "object",
+            "properties": {
+              "weight_kg": { "type": ["number", "null"] },
+              "body_fat_percentage": { "type": ["number", "null"] },
+              "fat_free_mass_kg": { "type": ["number", "null"] },
+              "skeletal_muscle_mass_kg": { "type": ["number", "null"] },
+              "body_fat_kg": { "type": ["number", "null"] },
+              "bmi": { "type": ["number", "null"] },
+              "bmr_kcal": { "type": ["number", "null"] }
+            }
+          }
+        }
+      }
+    }
+  }
+}

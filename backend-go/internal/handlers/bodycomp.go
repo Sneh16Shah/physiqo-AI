@@ -54,9 +54,21 @@ func resolveMetricUnit(metricKey string) string {
 	return "kg"
 }
 
+func computeCorrectionStatus(source string, confirmedVal float64, originalVal *float64) (userCorrected bool, preservedOriginal *float64) {
+	if !strings.EqualFold(source, "OCR") {
+		return false, nil
+	}
+	if originalVal == nil {
+		// User added a metric that OCR missed.
+		return true, nil
+	}
+	orig := *originalVal
+	return math.Abs(confirmedVal-orig) > 1e-6, &orig
+}
+
 func (h *BodyCompHandler) loadReportMeasurements(ctx context.Context, reportID uuid.UUID) []map[string]any {
 	rows, err := h.Store.PG.Query(ctx,
-		`SELECT id, metric_name, metric_value, metric_unit, confidence, user_corrected
+		`SELECT id, metric_name, metric_value, metric_unit, confidence, user_corrected, original_ai_value
 		 FROM body_composition_measurements
 		 WHERE report_id=$1
 		 ORDER BY created_at ASC`,
@@ -72,16 +84,17 @@ func (h *BodyCompHandler) loadReportMeasurements(ctx context.Context, reportID u
 		var id uuid.UUID
 		var name, unit string
 		var val float64
-		var conf *float64
+		var conf, origVal *float64
 		var corrected bool
-		if err := rows.Scan(&id, &name, &val, &unit, &conf, &corrected); err == nil {
+		if err := rows.Scan(&id, &name, &val, &unit, &conf, &corrected, &origVal); err == nil {
 			list = append(list, map[string]any{
-				"id":            id,
-				"metricName":    name,
-				"metricValue":   val,
-				"metricUnit":    unit,
-				"confidence":    conf,
-				"userCorrected": corrected,
+				"id":              id,
+				"metricName":      name,
+				"metricValue":     val,
+				"metricUnit":      unit,
+				"confidence":      conf,
+				"userCorrected":   corrected,
+				"originalAiValue": origVal,
 			})
 		}
 	}
@@ -197,11 +210,43 @@ func (h *BodyCompHandler) UploadAndExtractReport(w http.ResponseWriter, r *http.
 		aiPayload["height_cm"] = *heightCm
 	}
 
+	ocrStarted := time.Now()
 	aiRes, _, err := h.AI.PostJSON(r.Context(), "/api/v1/ocr/scan", reqID, aiPayload)
+	e2eLatencyMs := int(time.Since(ocrStarted).Milliseconds())
 	if err != nil {
-		log.Printf("AI OCR request failed [requestId=%s]: %v", reqID, err)
+		log.Printf("AI OCR request failed [requestId=%s, latencyMs=%d]: %v", reqID, e2eLatencyMs, err)
 		middleware.WriteError(w, http.StatusBadGateway, "AI_SERVICE_UNAVAILABLE", "AI OCR service is temporarily unavailable. Please try again.")
 		return
+	}
+
+	var aiProvider, aiModel *string
+	var orientationAttempts, promptTokens, completionTokens *int
+	var estimatedCostUsd *float64
+	if tel, ok := aiRes["telemetry"].(map[string]any); ok {
+		if p, ok := tel["provider"].(string); ok && strings.TrimSpace(p) != "" {
+			v := strings.TrimSpace(p)
+			aiProvider = &v
+		}
+		if m, ok := tel["model"].(string); ok && strings.TrimSpace(m) != "" {
+			v := strings.TrimSpace(m)
+			aiModel = &v
+		}
+		if oa, ok := tel["orientationAttempts"].(float64); ok && oa >= 0 {
+			v := int(oa)
+			orientationAttempts = &v
+		}
+		if pt, ok := tel["promptTokens"].(float64); ok && pt >= 0 {
+			v := int(pt)
+			promptTokens = &v
+		}
+		if ct, ok := tel["completionTokens"].(float64); ok && ct >= 0 {
+			v := int(ct)
+			completionTokens = &v
+		}
+		if c, ok := tel["estimatedCostUsd"].(float64); ok && c >= 0 {
+			v := c
+			estimatedCostUsd = &v
+		}
 	}
 
 	conf := 0.85
@@ -227,9 +272,14 @@ func (h *BodyCompHandler) UploadAndExtractReport(w http.ResponseWriter, r *http.
 	defer tx.Rollback(r.Context())
 
 	_, err = tx.Exec(r.Context(),
-		`INSERT INTO body_composition_reports (id, user_id, report_date, report_type, source, ai_confidence, user_reviewed, ai_raw_response, created_at, updated_at)
-		 VALUES ($1, $2, $3::date, $4, 'OCR', $5, false, $6::jsonb, NOW(), NOW())`,
+		`INSERT INTO body_composition_reports (
+		     id, user_id, report_date, report_type, source, ai_confidence, user_reviewed, ai_raw_response,
+		     extraction_latency_ms, estimated_cost_usd, ai_provider, ai_model, orientation_attempts,
+		     prompt_tokens, completion_tokens, created_at, updated_at
+		 )
+		 VALUES ($1, $2, $3::date, $4, 'OCR', $5, false, $6::jsonb, $7, $8, $9, $10, $11, $12, $13, NOW(), NOW())`,
 		reportID, uid, reportDate, reportType, conf, string(rawJSON),
+		e2eLatencyMs, estimatedCostUsd, aiProvider, aiModel, orientationAttempts, promptTokens, completionTokens,
 	)
 	if err != nil {
 		middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to save OCR report")
@@ -261,9 +311,9 @@ func (h *BodyCompHandler) UploadAndExtractReport(w http.ResponseWriter, r *http.
 			unit = resolveMetricUnit(k)
 		}
 		_, err = tx.Exec(r.Context(),
-			`INSERT INTO body_composition_measurements (id, report_id, metric_name, metric_value, metric_unit, confidence, user_corrected, created_at, updated_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, false, NOW(), NOW())`,
-			uuid.New(), reportID, k, numVal, unit, conf,
+			`INSERT INTO body_composition_measurements (id, report_id, metric_name, metric_value, metric_unit, confidence, user_corrected, original_ai_value, created_at, updated_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, false, $7, NOW(), NOW())`,
+			uuid.New(), reportID, k, numVal, unit, conf, numVal,
 		)
 		if err == nil {
 			insertedCount++
@@ -291,6 +341,15 @@ func (h *BodyCompHandler) UploadAndExtractReport(w http.ResponseWriter, r *http.
 		"measurements":     h.loadReportMeasurements(r.Context(), reportID),
 		"derivedFields":    aiRes["derivedFields"],
 		"missingMandatory": aiRes["missingMandatory"],
+		"telemetry": map[string]any{
+			"latencyMs":           e2eLatencyMs,
+			"provider":            aiProvider,
+			"model":               aiModel,
+			"orientationAttempts": orientationAttempts,
+			"promptTokens":        promptTokens,
+			"completionTokens":    completionTokens,
+			"estimatedCostUsd":    estimatedCostUsd,
+		},
 	})
 }
 
@@ -323,39 +382,82 @@ func (h *BodyCompHandler) ConfirmReport(w http.ResponseWriter, r *http.Request) 
 	}
 	defer tx.Rollback(r.Context())
 
-	tag, err := tx.Exec(r.Context(),
+	var reportSource string
+	var rawRespBytes []byte
+	err = tx.QueryRow(r.Context(),
 		`UPDATE body_composition_reports
 		 SET user_reviewed = true,
 		     report_date = COALESCE(NULLIF(TRIM($1), '')::date, report_date),
 		     report_type = COALESCE(NULLIF(UPPER(TRIM($2)), ''), report_type),
 		     notes = COALESCE($3, notes),
 		     updated_at = NOW()
-		 WHERE id=$4 AND user_id=$5`,
+		 WHERE id=$4 AND user_id=$5
+		 RETURNING source, ai_raw_response`,
 		body.ReportDate, body.ReportType, body.Notes, reportID, uid,
-	)
-	if err != nil || tag.RowsAffected() == 0 {
+	).Scan(&reportSource, &rawRespBytes)
+	if err != nil {
 		middleware.WriteError(w, http.StatusNotFound, "NOT_FOUND", "Body composition report not found")
 		return
 	}
 
 	if body.Measurements != nil {
+		// Preserve original AI-extracted values before replacing confirmed rows
+		// so user_corrected reflects actual edits instead of being hardcoded true.
+		originals := make(map[string]*float64)
+		prevRows, prevErr := tx.Query(r.Context(),
+			`SELECT metric_name, COALESCE(original_ai_value, metric_value)
+			 FROM body_composition_measurements
+			 WHERE report_id=$1`,
+			reportID,
+		)
+		if prevErr == nil {
+			for prevRows.Next() {
+				var name string
+				var val *float64
+				if err := prevRows.Scan(&name, &val); err == nil {
+					originals[strings.TrimSpace(name)] = val
+				}
+			}
+			prevRows.Close()
+		}
+		if len(originals) == 0 && len(rawRespBytes) > 0 {
+			var parsedRaw map[string]any
+			if json.Unmarshal(rawRespBytes, &parsedRaw) == nil {
+				if mMap, ok := parsedRaw["measurements"].(map[string]any); ok {
+					for k, v := range mMap {
+						if fv, ok := v.(float64); ok {
+							c := fv
+							originals[strings.TrimSpace(k)] = &c
+						} else if obj, ok := v.(map[string]any); ok {
+							if fv, ok := obj["value"].(float64); ok {
+								c := fv
+								originals[strings.TrimSpace(k)] = &c
+							}
+						}
+					}
+				}
+			}
+		}
+
 		_, _ = tx.Exec(r.Context(), `DELETE FROM body_composition_measurements WHERE report_id=$1`, reportID)
 		for _, m := range body.Measurements {
-			if strings.TrimSpace(m.MetricName) == "" {
+			metricName := strings.TrimSpace(m.MetricName)
+			if metricName == "" {
 				continue
 			}
 			unit := strings.TrimSpace(m.MetricUnit)
 			if unit == "" {
-				unit = resolveMetricUnit(m.MetricName)
+				unit = resolveMetricUnit(metricName)
 			}
 			conf := 1.0
 			if m.Confidence != nil {
 				conf = *m.Confidence
 			}
+			userCorrected, preservedOrig := computeCorrectionStatus(reportSource, m.MetricValue, originals[metricName])
 			_, err = tx.Exec(r.Context(),
-				`INSERT INTO body_composition_measurements (id, report_id, metric_name, metric_value, metric_unit, confidence, user_corrected, created_at, updated_at)
-				 VALUES ($1, $2, $3, $4, $5, $6, true, NOW(), NOW())`,
-				uuid.New(), reportID, strings.TrimSpace(m.MetricName), m.MetricValue, unit, conf,
+				`INSERT INTO body_composition_measurements (id, report_id, metric_name, metric_value, metric_unit, confidence, user_corrected, original_ai_value, created_at, updated_at)
+				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())`,
+				uuid.New(), reportID, metricName, m.MetricValue, unit, conf, userCorrected, preservedOrig,
 			)
 			if err != nil {
 				middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to save confirmed measurements")
@@ -371,6 +473,124 @@ func (h *BodyCompHandler) ConfirmReport(w http.ResponseWriter, r *http.Request) 
 
 	r.SetPathValue("id", reportID.String())
 	h.GetReport(w, r)
+}
+
+func (h *BodyCompHandler) GetOCRQualityMetrics(w http.ResponseWriter, r *http.Request) {
+	uid, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		middleware.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Missing user context")
+		return
+	}
+
+	var totalOCR, reviewedOCR int
+	var avgLatencyMs, p95LatencyMs, totalCostUsd, avgCostUsd *float64
+	_ = h.Store.PG.QueryRow(r.Context(),
+		`SELECT
+		     COUNT(*)::int,
+		     COUNT(*) FILTER (WHERE user_reviewed = true)::int,
+		     AVG(extraction_latency_ms)::double precision,
+		     PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY extraction_latency_ms)::double precision,
+		     SUM(estimated_cost_usd)::double precision,
+		     AVG(estimated_cost_usd)::double precision
+		 FROM body_composition_reports
+		 WHERE user_id = $1 AND source = 'OCR'`,
+		uid,
+	).Scan(&totalOCR, &reviewedOCR, &avgLatencyMs, &p95LatencyMs, &totalCostUsd, &avgCostUsd)
+
+	fieldRows, err := h.Store.PG.Query(r.Context(),
+		`SELECT
+		     m.metric_name,
+		     COUNT(*)::int AS reviewed_count,
+		     COUNT(*) FILTER (WHERE m.user_corrected = true)::int AS corrected_count,
+		     AVG(CASE WHEN m.original_ai_value IS NOT NULL THEN ABS(m.metric_value - m.original_ai_value) END)::double precision AS mean_abs_delta
+		 FROM body_composition_measurements m
+		 JOIN body_composition_reports r ON r.id = m.report_id
+		 WHERE r.user_id = $1 AND r.source = 'OCR' AND r.user_reviewed = true
+		 GROUP BY m.metric_name
+		 ORDER BY reviewed_count DESC, m.metric_name ASC`,
+		uid,
+	)
+	fieldRates := []map[string]any{}
+	if err == nil {
+		for fieldRows.Next() {
+			var metricName string
+			var reviewedCnt, correctedCnt int
+			var meanDelta *float64
+			if err := fieldRows.Scan(&metricName, &reviewedCnt, &correctedCnt, &meanDelta); err == nil {
+				rate := 0.0
+				if reviewedCnt > 0 {
+					rate = roundTo(float64(correctedCnt)/float64(reviewedCnt), 4)
+				}
+				var deltaOut *float64
+				if meanDelta != nil {
+					v := roundTo(*meanDelta, 3)
+					deltaOut = &v
+				}
+				fieldRates = append(fieldRates, map[string]any{
+					"metricName":        metricName,
+					"reviewedCount":     reviewedCnt,
+					"correctedCount":    correctedCnt,
+					"correctionRate":    rate,
+					"meanAbsoluteDelta": deltaOut,
+				})
+			}
+		}
+		fieldRows.Close()
+	}
+
+	bucketRows, err := h.Store.PG.Query(r.Context(),
+		`SELECT
+		     CASE
+		         WHEN COALESCE(m.confidence, r.ai_confidence, 0) < 0.40 THEN '0.00-0.39'
+		         WHEN COALESCE(m.confidence, r.ai_confidence, 0) < 0.60 THEN '0.40-0.59'
+		         WHEN COALESCE(m.confidence, r.ai_confidence, 0) < 0.85 THEN '0.60-0.84'
+		         ELSE '0.85-1.00'
+		     END AS bucket,
+		     COUNT(*)::int AS total_fields,
+		     COUNT(*) FILTER (WHERE m.user_corrected = false)::int AS accepted_fields,
+		     AVG(COALESCE(m.confidence, r.ai_confidence, 0))::double precision AS avg_conf
+		 FROM body_composition_measurements m
+		 JOIN body_composition_reports r ON r.id = m.report_id
+		 WHERE r.user_id = $1 AND r.source = 'OCR' AND r.user_reviewed = true
+		 GROUP BY bucket
+		 ORDER BY bucket ASC`,
+		uid,
+	)
+	buckets := []map[string]any{}
+	if err == nil {
+		for bucketRows.Next() {
+			var bucket string
+			var totalFields, acceptedFields int
+			var avgConf float64
+			if err := bucketRows.Scan(&bucket, &totalFields, &acceptedFields, &avgConf); err == nil {
+				acceptRate := 0.0
+				if totalFields > 0 {
+					acceptRate = roundTo(float64(acceptedFields)/float64(totalFields), 4)
+				}
+				buckets = append(buckets, map[string]any{
+					"confidenceBucket": bucket,
+					"fieldCount":       totalFields,
+					"acceptedCount":    acceptedFields,
+					"acceptanceRate":   acceptRate,
+					"avgConfidence":    roundTo(avgConf, 4),
+					"calibrationGap":   roundTo(avgConf-acceptRate, 4),
+				})
+			}
+		}
+		bucketRows.Close()
+	}
+
+	middleware.WriteJSON(w, http.StatusOK, map[string]any{
+		"totalOcrReports":        totalOCR,
+		"reviewedReports":        reviewedOCR,
+		"avgLatencyMs":           avgLatencyMs,
+		"p95LatencyMs":           p95LatencyMs,
+		"totalEstimatedCostUsd":  totalCostUsd,
+		"avgCostPerReportUsd":    avgCostUsd,
+		"fieldCorrectionRates":   fieldRates,
+		"confidenceVsAcceptance": buckets,
+		"disclaimer":             "Observational metrics from user-reviewed reports only; not a claim of medical-grade accuracy.",
+	})
 }
 
 func (h *BodyCompHandler) ListReports(w http.ResponseWriter, r *http.Request) {

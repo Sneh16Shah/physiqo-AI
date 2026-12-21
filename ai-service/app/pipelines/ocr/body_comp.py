@@ -1,9 +1,11 @@
 import asyncio
 import logging
+import time
 from typing import Optional
 
 from app.core.ai_provider import AIProvider
 from app.core.confidence import calculate_confidence_category
+from app.core.pricing import estimate_cost_usd
 from app.core.provider_factory import get_provider
 from app.schemas.common import StructuredResponse
 from app.schemas.ocr import BodyCompositionExtractionResponse, BodyCompositionMeasurementExtracted
@@ -18,22 +20,31 @@ def _has_core_metrics(m: BodyCompositionMeasurementExtracted) -> bool:
 
 
 class BodyCompOCRPipeline:
-    def __init__(self, provider: Optional[AIProvider] = None, model_name: Optional[str] = None):
+    def __init__(
+        self,
+        provider: Optional[AIProvider] = None,
+        model_name: Optional[str] = None,
+        provider_name: Optional[str] = None,
+    ):
         self.model_name = model_name
+        self.provider_name = provider_name
         self.provider = provider
         if self.provider is None:
             try:
-                resolved_provider, resolved_model, provider_name = get_provider()
+                resolved_provider, resolved_model, resolved_name = get_provider()
                 self.provider = resolved_provider
                 if not self.model_name:
                     self.model_name = resolved_model
-                logger.info(f"Using '{provider_name}' provider for BodyComp OCR (model: {self.model_name})")
+                if not self.provider_name:
+                    self.provider_name = resolved_name
+                logger.info(f"Using '{resolved_name}' provider for BodyComp OCR (model: {self.model_name})")
             except RuntimeError as exc:
                 logger.error(str(exc))
 
     async def extract(
         self, image_bytes: bytes, mime_type: str = "image/jpeg"
     ) -> StructuredResponse[BodyCompositionExtractionResponse]:
+        started = time.perf_counter()
         if not self.provider:
             empty = BodyCompositionExtractionResponse(
                 measurement=BodyCompositionMeasurementExtracted(), confidence=0.0
@@ -86,8 +97,13 @@ class BodyCompOCRPipeline:
         )
 
         errors: list[str] = []
+        prompt_tokens_total = 0
+        completion_tokens_total = 0
+        has_token_usage = False
+        effective_model = self.model_name
 
         async def _extract_candidate(label: str, img_candidate: bytes):
+            nonlocal prompt_tokens_total, completion_tokens_total, has_token_usage, effective_model
             try:
                 res = await self.provider.extract_structured(
                     model_name=self.model_name or "",
@@ -97,6 +113,16 @@ class BodyCompOCRPipeline:
                     image_mime_type=processed_mime,
                     system_prompt=system_prompt,
                 )
+                usage = getattr(self.provider, "last_usage", None)
+                if isinstance(usage, dict):
+                    pt = usage.get("prompt_tokens")
+                    ct = usage.get("completion_tokens")
+                    if usage.get("model"):
+                        effective_model = usage["model"]
+                    if isinstance(pt, int) and isinstance(ct, int):
+                        prompt_tokens_total += pt
+                        completion_tokens_total += ct
+                        has_token_usage = True
                 return label, res
             except Exception as exc:
                 logger.warning(f"Orientation attempt '{label}' error: {exc}")
@@ -150,15 +176,35 @@ class BodyCompOCRPipeline:
                     best_result = result
                     best_label = label
 
+        latency_ms = int(round((time.perf_counter() - started) * 1000))
+        orientation_attempts = len(candidates_results)
+        prompt_tokens_out = prompt_tokens_total if has_token_usage else None
+        completion_tokens_out = completion_tokens_total if has_token_usage else None
+        estimated_cost = estimate_cost_usd(
+            effective_model, prompt_tokens_out, completion_tokens_out
+        )
+        telemetry = {
+            "provider": self.provider_name or type(self.provider).__name__,
+            "model": effective_model,
+            "latencyMs": latency_ms,
+            "orientationAttempts": orientation_attempts,
+            "selectedOrientation": best_label or None,
+            "promptTokens": prompt_tokens_out,
+            "completionTokens": completion_tokens_out,
+            "estimatedCostUsd": estimated_cost,
+        }
+
         if best_result and best_metric_count > 0:
             category = calculate_confidence_category(best_result.confidence)
             logger.info(
-                f"AI extraction selected best candidate ({best_label}): {best_metric_count} metrics extracted"
+                f"AI extraction selected best candidate ({best_label}): {best_metric_count} metrics extracted "
+                f"[latencyMs={latency_ms}, attempts={orientation_attempts}, costUsd={estimated_cost}]"
             )
             return StructuredResponse(
                 data=best_result,
                 confidence_score=best_result.confidence,
                 confidence_category=category,
+                telemetry=telemetry,
             )
 
         empty = BodyCompositionExtractionResponse(
@@ -174,4 +220,5 @@ class BodyCompOCRPipeline:
             confidence_score=0.0,
             confidence_category="rejected",
             error_message=detail_msg,
+            telemetry=telemetry,
         )

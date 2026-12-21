@@ -16,6 +16,7 @@ class GeminiProvider(AIProvider):
     def __init__(self, api_key: str = None):
         api_key = api_key or settings.GEMINI_API_KEY or os.environ.get("GEMINI_API_KEY")
         genai.configure(api_key=api_key)
+        self.last_usage: Optional[Dict[str, Any]] = None
 
     async def extract_structured(
         self,
@@ -50,6 +51,7 @@ class GeminiProvider(AIProvider):
 
         last_exc: Optional[Exception] = None
         raw_text = ""
+        self.last_usage = None
         for candidate in candidate_models:
             try:
                 model = genai.GenerativeModel(
@@ -63,6 +65,15 @@ class GeminiProvider(AIProvider):
                     )
                 )
                 raw_text = response.text or ""
+                usage = getattr(response, "usage_metadata", None)
+                if usage is not None:
+                    self.last_usage = {
+                        "model": candidate,
+                        "prompt_tokens": getattr(usage, "prompt_token_count", None),
+                        "completion_tokens": getattr(usage, "candidates_token_count", None),
+                    }
+                else:
+                    self.last_usage = {"model": candidate, "prompt_tokens": None, "completion_tokens": None}
                 last_exc = None
                 break
             except Exception as exc:

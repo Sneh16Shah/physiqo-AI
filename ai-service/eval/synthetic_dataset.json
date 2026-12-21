@@ -1,0 +1,87 @@
+{
+  "dataset_name": "synthetic_inbody_dexa_v1",
+  "synthetic": true,
+  "license_or_consent": "Synthetic fixtures generated for deterministic pipeline testing; contains zero real patient data.",
+  "cases": [
+    {
+      "id": "syn-inbody-001",
+      "report_type": "INBODY",
+      "image_path": null,
+      "height_cm": 175.0,
+      "notes": "Standard upright InBody-style synthetic record.",
+      "ground_truth": {
+        "weight_kg": 74.2,
+        "body_fat_percentage": 18.5,
+        "fat_free_mass_kg": 60.47,
+        "skeletal_muscle_mass_kg": 34.1,
+        "body_fat_kg": 13.73,
+        "bmi": 24.2,
+        "bmr_kcal": 1676
+      }
+    },
+    {
+      "id": "syn-inbody-002",
+      "report_type": "INBODY",
+      "image_path": null,
+      "height_cm": 162.0,
+      "notes": "Higher body fat % synthetic record with impedance table distraction risk.",
+      "ground_truth": {
+        "weight_kg": 68.4,
+        "body_fat_percentage": 29.1,
+        "fat_free_mass_kg": 48.5,
+        "skeletal_muscle_mass_kg": 26.8,
+        "body_fat_kg": 19.9,
+        "bmi": 26.1,
+        "bmr_kcal": 1418
+      }
+    },
+    {
+      "id": "syn-dexa-001",
+      "report_type": "DEXA",
+      "image_path": null,
+      "height_cm": 182.0,
+      "notes": "Synthetic DEXA-style summary with lean mass reported instead of SMM.",
+      "ground_truth": {
+        "weight_kg": 86.0,
+        "body_fat_percentage": 14.2,
+        "fat_free_mass_kg": 73.79,
+        "skeletal_muscle_mass_kg": null,
+        "body_fat_kg": 12.21,
+        "bmi": 26.0,
+        "bmr_kcal": 1964
+      }
+    },
+    {
+      "id": "syn-bia-001",
+      "report_type": "BIA_SCALE",
+      "image_path": null,
+      "height_cm": 170.0,
+      "notes": "Synthetic home BIA scale readout with core metrics only.",
+      "ground_truth": {
+        "weight_kg": 61.5,
+        "body_fat_percentage": 22.0,
+        "fat_free_mass_kg": 47.97,
+        "skeletal_muscle_mass_kg": 25.4,
+        "body_fat_kg": 13.53,
+        "bmi": 21.3,
+        "bmr_kcal": 1406
+      }
+    },
+    {
+      "id": "syn-dexa-002",
+      "report_type": "DEXA",
+      "image_path": null,
+      "height_cm": 168.0,
+      "notes": "Synthetic de-identified DEXA fixture for low-contrast / missing-field edge case.",
+      "ground_truth": {
+        "weight_kg": 57.8,
+        "body_fat_percentage": 24.4,
+        "fat_free_mass_kg": 43.7,
+        "skeletal_muscle_mass_kg": null,
+        "body_fat_kg": 14.1,
+        "bmi": 20.5,
+        "bmr_kcal": 1314
+      }
+    }
+  ]
+}

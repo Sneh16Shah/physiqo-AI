@@ -15,4 +15,5 @@ public interface WorkoutSessionRepository extends JpaRepository<WorkoutSession, 
     Page<WorkoutSession> findByUserId(UUID userId, Pageable pageable);
     Page<WorkoutSession> findByUserIdAndStartedAtBetween(UUID userId, Instant from, Instant to, Pageable pageable);
     Optional<WorkoutSession> findByIdAndUserId(UUID id, UUID userId);
+    Optional<WorkoutSession> findByUserIdAndIdempotencyKey(UUID userId, String idempotencyKey);
 }

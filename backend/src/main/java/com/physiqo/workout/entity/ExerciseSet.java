@@ -45,6 +45,15 @@ public class ExerciseSet extends AuditableEntity {
     @Column(name = "duration_seconds")
     private Integer durationSeconds;
 
+    @Column(name = "distance_meters")
+    private BigDecimal distanceMeters;
+
+    @Column(name = "speed_kph")
+    private BigDecimal speedKph;
+
+    @Column(name = "incline_percent")
+    private BigDecimal inclinePercent;
+
     private BigDecimal rpe;
 
     @Builder.Default

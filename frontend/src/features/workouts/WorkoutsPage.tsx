@@ -16,6 +16,13 @@ const parseTargetReps = (repsStr?: string): number => {
   return match?.[1] ? Math.max(1, parseInt(match[1], 10)) : 10;
 };
 
+const createIdempotencyKey = (): string => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `ws-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+};
+
 const WorkoutsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'plans' | 'active' | 'history' | 'trends' | 'library'>('plans');
   const [activeSession, setActiveSession] = useState<ActiveSessionData | null>(() => {
@@ -44,11 +51,10 @@ const WorkoutsPage: React.FC = () => {
   const handleExportSummaryPdf = async () => {
     setExportingPdf(true);
     try {
-      const [sessionsRes, plansRes] = await Promise.all([
-        workoutApi.getWorkoutSessions({ size: 200 }),
+      const [sessions, plansRes] = await Promise.all([
+        workoutApi.getAllWorkoutSessions(),
         workoutApi.getWorkoutPlans(),
       ]);
-      const sessions = sessionsRes.data?.content || sessionsRes.data || [];
       const plans = plansRes.data?.content || plansRes.data || [];
       downloadWorkoutSummaryPdf({ sessions, plans });
       toast.success('Exercise summary PDF report downloaded.', 'PDF Exported');
@@ -97,6 +103,7 @@ const WorkoutsPage: React.FC = () => {
     const daySuffix = selectedDay?.name || selectedDay?.dayName ? ` — ${selectedDay.name || selectedDay.dayName}` : '';
     setActiveSession({
       planId: plan.id,
+      idempotencyKey: createIdempotencyKey(),
       sessionName: `${plan.name}${daySuffix}`,
       startedAt: new Date().toISOString(),
       exercises: planExercises,
@@ -107,6 +114,7 @@ const WorkoutsPage: React.FC = () => {
   const handleAddExerciseToActiveSession = (exercise: Exercise) => {
     if (!activeSession) {
       setActiveSession({
+        idempotencyKey: createIdempotencyKey(),
         sessionName: 'Live Workout',
         startedAt: new Date().toISOString(),
         exercises: [
