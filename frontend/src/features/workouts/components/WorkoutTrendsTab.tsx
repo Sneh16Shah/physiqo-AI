@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { workoutApi } from '../../../api/workout.api';
 
 interface RawSetItem {
@@ -167,6 +167,7 @@ export const WorkoutTrendsTab: React.FC = () => {
   const [selectedStrengthEx, setSelectedStrengthEx] = useState<string>('');
   const [hoveredCardioIdx, setHoveredCardioIdx] = useState<number | null>(null);
   const [hoveredStrengthIdx, setHoveredStrengthIdx] = useState<number | null>(null);
+  const hasAutoSelectedMode = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -274,6 +275,17 @@ export const WorkoutTrendsTab: React.FC = () => {
       setSelectedStrengthEx(strengthNames[0] || '');
     }
   }, [strengthNames, selectedStrengthEx]);
+
+  // Automatically open Strength PRs if the user has logged strength exercises and no cardio yet.
+  useEffect(() => {
+    if (hasAutoSelectedMode.current || loading) return;
+    if (cardioNames.length === 0 && strengthNames.length > 0) {
+      setMode('strength');
+      hasAutoSelectedMode.current = true;
+    } else if (cardioNames.length > 0 || strengthNames.length > 0) {
+      hasAutoSelectedMode.current = true;
+    }
+  }, [cardioNames, strengthNames, loading]);
 
   // Aggregate Cardio Data by Day
   const { cardioDays, cardioSummary, cardioLogs } = useMemo(() => {

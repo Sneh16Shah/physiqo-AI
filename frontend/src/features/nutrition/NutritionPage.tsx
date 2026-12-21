@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { nutritionApi } from '../../api/nutrition.api';
+import { DEFAULT_NUTRITION_GOAL, formatLocalDate, NutritionGoalValues } from './constants';
 import { MealPhotoEstimate } from './components/MealPhotoEstimate';
 import { LogMealModal } from './components/LogMealModal';
 import { NutritionGoalModal } from './components/NutritionGoalModal';
@@ -38,19 +39,9 @@ interface MealDto {
   };
 }
 
-interface GoalState {
-  caloriesKcal: number;
-  proteinG: number;
-  carbsG: number;
-  fatG: number;
-}
+type GoalState = NutritionGoalValues;
 
-const DEFAULT_GOAL: GoalState = {
-  caloriesKcal: 2200,
-  proteinG: 160,
-  carbsG: 220,
-  fatG: 65,
-};
+const DEFAULT_GOAL: GoalState = DEFAULT_NUTRITION_GOAL;
 
 const MEAL_TYPES = [
   { key: 'BREAKFAST', label: 'Breakfast', icon: '🍳' },
@@ -58,13 +49,6 @@ const MEAL_TYPES = [
   { key: 'DINNER', label: 'Dinner', icon: '🥩' },
   { key: 'SNACK', label: 'Snacks', icon: '🍎' },
 ];
-
-const formatLocalDate = (d: Date): string => {
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
 
 const getTodayString = (): string => formatLocalDate(new Date());
 

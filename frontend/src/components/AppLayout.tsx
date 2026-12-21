@@ -10,7 +10,6 @@ const navItems = [
   { name: 'Body Comp', path: '/body-composition' },
   { name: 'Workouts', path: '/workouts' },
   { name: 'Nutrition', path: '/nutrition' },
-  { name: 'Products', path: '/products' },
 ];
 
 function isNavActive(pathname: string, path: string) {
@@ -20,7 +19,7 @@ function isNavActive(pathname: string, path: string) {
 
 const AppLayout: React.FC = () => {
   const location = useLocation();
-  const { logout, user } = useAuthStore();
+  const { logout, user, isDemo } = useAuthStore();
   const { theme, toggleTheme } = useTheme();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -172,6 +171,20 @@ const AppLayout: React.FC = () => {
             <NotificationBell />
           </div>
         </header>
+        {isDemo && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-500/30 bg-brand-600/10 px-4 py-2 text-xs text-brand-800 dark:text-brand-200 sm:px-6">
+            <p className="font-medium">
+              <span className="font-bold">Interactive Demo Mode</span> — Exploring 90 days of synthetic workout, body composition, and nutrition data (read-only).
+            </p>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="rounded-lg border border-brand-500/40 bg-white/80 px-2.5 py-1 text-[11px] font-bold text-brand-700 hover:bg-white dark:bg-surface-900 dark:text-brand-300 dark:hover:bg-surface-800 cursor-pointer"
+            >
+              Exit Demo
+            </button>
+          </div>
+        )}
         <div className="p-4 sm:p-6">
           <Outlet />
         </div>

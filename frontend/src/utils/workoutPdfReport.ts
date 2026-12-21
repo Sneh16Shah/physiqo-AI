@@ -325,7 +325,7 @@ export const generateWorkoutSummaryPdfBytes = ({ sessions, plans = [] }: ReportI
       drawReportBanner(
         'PhysiqLab - Exercise Summary Report',
         idx === 0
-          ? `Generated: ${generatedStr}  |  Sessions: ${sessions.length}  |  Total Time: ${totalMinutes} mins  |  Cumulative Volume: ${totalVolume.toLocaleString()} kg  |  Logged Sets: ${totalSets}`
+          ? `Generated: ${generatedStr}  |  Sessions: ${sessions.length}  |  Total Time: ${totalMinutes} ${totalMinutes === 1 ? 'minute' : 'minutes'}  |  Cumulative Volume: ${totalVolume.toLocaleString()} kg  |  Logged Sets: ${totalSets}`
           : `Session ${idx + 1} of ${sessions.length}  |  Generated: ${generatedStr}`
       );
 
@@ -353,7 +353,12 @@ export const generateWorkoutSummaryPdfBytes = ({ sessions, plans = [] }: ReportI
 
       rowY -= 18;
       pdf.drawText('DURATION:', MARGIN_X + 12, rowY, { size: 9, bold: true, rgb: [0.35, 0.39, 0.45] });
-      pdf.drawText(`${sess.durationMinutes ?? 0} mins`, MARGIN_X + 122, rowY, { size: 9.5 });
+      pdf.drawText(
+      `${sess.durationMinutes ?? 0} ${(sess.durationMinutes ?? 0) === 1 ? 'minute' : 'minutes'}`,
+      MARGIN_X + 122,
+      rowY,
+      { size: 9.5 }
+    );
       pdf.drawText('TOTAL VOLUME:', MARGIN_X + 250, rowY, { size: 9, bold: true, rgb: [0.35, 0.39, 0.45] });
       pdf.drawText(sessionVolume > 0 ? `${sessionVolume.toLocaleString()} kg` : 'N/A', MARGIN_X + 340, rowY, {
         size: 9.5,

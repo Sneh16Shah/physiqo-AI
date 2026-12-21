@@ -174,15 +174,10 @@ const WorkoutsPage: React.FC = () => {
             onClick={() => {
               if (!activeSession) {
                 setActiveSession({
+                  idempotencyKey: createIdempotencyKey(),
                   sessionName: 'Live Workout',
                   startedAt: new Date().toISOString(),
-                  exercises: [
-                    {
-                      exerciseId: 'default-ex',
-                      exerciseName: 'Squat',
-                      sets: [{ setNumber: 1, weightKg: 80, reps: 8, completed: false }],
-                    },
-                  ],
+                  exercises: [],
                 });
               }
               setActiveTab('active');
@@ -261,6 +256,7 @@ const WorkoutsPage: React.FC = () => {
             setActiveSession={setActiveSession}
             onSessionFinished={() => setActiveTab('history')}
             onOpenExercisePicker={() => setIsExercisePickerOpen(true)}
+            onStartFromTemplate={() => setActiveTab('plans')}
           />
         )}
 

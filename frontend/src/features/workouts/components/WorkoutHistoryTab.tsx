@@ -583,7 +583,7 @@ export const WorkoutHistoryTab: React.FC = () => {
                       Duration
                     </span>
                     <span className="text-sm font-bold text-surface-900 dark:text-surface-100 font-mono">
-                      {sess.durationMinutes ?? 0} mins
+                      {sess.durationMinutes ?? 0} {(sess.durationMinutes ?? 0) === 1 ? 'minute' : 'minutes'}
                     </span>
                   </div>
 

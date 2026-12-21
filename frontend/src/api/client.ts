@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { useAuthStore } from '../stores/authStore';
 import { toast } from '../stores/toastStore';
+import { demoAdapter } from '../demo/demoData';
 
 const apiClient = axios.create({
   baseURL: '/api/v1',
@@ -14,7 +15,11 @@ const apiClient = axios.create({
 let refreshPromise: Promise<string> | null = null;
 
 apiClient.interceptors.request.use((config) => {
-  const token = useAuthStore.getState().token;
+  const { token, isDemo } = useAuthStore.getState();
+  if (isDemo) {
+    config.adapter = demoAdapter;
+    return config;
+  }
   if (token && token !== 'undefined' && token !== 'null') {
     config.headers.Authorization = `Bearer ${token}`;
   }

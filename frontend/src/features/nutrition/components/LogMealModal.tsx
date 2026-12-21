@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { nutritionApi } from '../../../api/nutrition.api';
 import { toast } from '../../../stores/toastStore';
+import { formatLocalDate } from '../constants';
 import { DietaryBadge, DietaryType } from './DietaryBadge';
 
 interface FoodItem {
@@ -14,6 +15,11 @@ interface FoodItem {
   carbsG: number;
   fatG: number;
   dietaryType?: DietaryType;
+}
+
+interface StagedFoodItem {
+  food: FoodItem;
+  quantity: number;
 }
 
 interface Props {
@@ -41,6 +47,9 @@ export const LogMealModal: React.FC<Props> = ({
   const [searching, setSearching] = useState(false);
   const [selectedFood, setSelectedFood] = useState<FoodItem | null>(null);
   const [quantity, setQuantity] = useState<number>(1);
+  const [stagedItems, setStagedItems] = useState<StagedFoodItem[]>([]);
+  const [recentFoods, setRecentFoods] = useState<FoodItem[]>([]);
+  const [yesterdayMeals, setYesterdayMeals] = useState<any[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   // Custom food state
@@ -64,8 +73,50 @@ export const LogMealModal: React.FC<Props> = ({
       setDietaryFilter('ALL');
       setSelectedFood(null);
       setQuantity(1);
+      setStagedItems([]);
       return;
     }
+
+    // Load yesterday's meals for "Repeat Yesterday's Meal" & "Recently Logged Foods"
+    const baseDate = new Date(`${date}T00:00:00`);
+    const prevDate = Number.isNaN(baseDate.getTime()) ? new Date() : new Date(baseDate);
+    prevDate.setDate(prevDate.getDate() - 1);
+    const yesterdayStr = formatLocalDate(prevDate);
+
+    nutritionApi
+      .getMeals(yesterdayStr)
+      .then((res) => {
+        const list = res.data?.content || res.data || [];
+        const mealList = Array.isArray(list) ? list : [];
+        setYesterdayMeals(mealList);
+
+        const seen = new Set<string>();
+        const extracted: FoodItem[] = [];
+        for (const m of mealList) {
+          for (const it of m.items || []) {
+            const f = it.food;
+            if (!f?.id || seen.has(f.id)) continue;
+            seen.add(f.id);
+            extracted.push({
+              id: f.id,
+              name: f.name,
+              brand: f.brand,
+              servingSizeG: Number(f.servingSizeG) || 100,
+              servingLabel: f.servingLabel,
+              caloriesKcal: Number(f.caloriesKcal) || 0,
+              proteinG: Number(f.proteinG) || 0,
+              carbsG: Number(f.carbsG) || 0,
+              fatG: Number(f.fatG) || 0,
+              dietaryType: f.dietaryType,
+            });
+          }
+        }
+        setRecentFoods(extracted.slice(0, 8));
+      })
+      .catch(() => {
+        setYesterdayMeals([]);
+        setRecentFoods([]);
+      });
 
     const fetchInitialFoods = async () => {
       setSearching(true);
@@ -98,21 +149,96 @@ export const LogMealModal: React.FC<Props> = ({
 
   if (!isOpen) return null;
 
-  const handleAddSearchMeal = async () => {
+  const handleStageSelectedFood = () => {
     if (!selectedFood) return;
+    setStagedItems((prev) => {
+      const idx = prev.findIndex((p) => p.food.id === selectedFood.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        const existing = next[idx]!;
+        next[idx] = { ...existing, quantity: parseFloat((existing.quantity + quantity).toFixed(2)) };
+        return next;
+      }
+      return [...prev, { food: selectedFood, quantity }];
+    });
+    setQuantity(1);
+    toast.info(`Added ${selectedFood.name} to list. Select more or save.`, 'Food Added');
+  };
+
+  const handleRemoveStagedFood = (foodId: string) => {
+    setStagedItems((prev) => prev.filter((p) => p.food.id !== foodId));
+  };
+
+  const matchingYesterdayMealItems: StagedFoodItem[] = yesterdayMeals
+    .filter((m) => (m.mealType || '').toUpperCase() === mealType.toUpperCase())
+    .flatMap((m) =>
+      (m.items || [])
+        .filter((it: any) => it.food?.id)
+        .map((it: any) => ({
+          food: {
+            id: it.food.id,
+            name: it.food.name,
+            brand: it.food.brand,
+            servingSizeG: Number(it.food.servingSizeG) || 100,
+            servingLabel: it.food.servingLabel,
+            caloriesKcal: Number(it.food.caloriesKcal) || 0,
+            proteinG: Number(it.food.proteinG) || 0,
+            carbsG: Number(it.food.carbsG) || 0,
+            fatG: Number(it.food.fatG) || 0,
+            dietaryType: it.food.dietaryType,
+          },
+          quantity: Number(it.quantity) || 1,
+        }))
+    );
+
+  const handleRepeatYesterdaysMeal = () => {
+    if (matchingYesterdayMealItems.length === 0) return;
+    setStagedItems((prev) => {
+      const next = [...prev];
+      for (const item of matchingYesterdayMealItems) {
+        const idx = next.findIndex((p) => p.food.id === item.food.id);
+        if (idx >= 0) {
+          next[idx] = {
+            ...next[idx]!,
+            quantity: parseFloat((next[idx]!.quantity + item.quantity).toFixed(2)),
+          };
+        } else {
+          next.push(item);
+        }
+      }
+      return next;
+    });
+    toast.success(
+      `Loaded ${matchingYesterdayMealItems.length} ${matchingYesterdayMealItems.length === 1 ? 'item' : 'items'} from yesterday's ${mealType.toLowerCase()}.`,
+      'Meal Loaded'
+    );
+  };
+
+  const handleAddSearchMeal = async () => {
+    const itemsToLog: StagedFoodItem[] =
+      stagedItems.length > 0
+        ? stagedItems
+        : selectedFood
+        ? [{ food: selectedFood, quantity }]
+        : [];
+    if (itemsToLog.length === 0) return;
+
     setSubmitting(true);
     try {
       await nutritionApi.createMeal({
         mealType: mealType,
         mealDate: date,
-        items: [
-          {
-            foodId: selectedFood.id,
-            quantity: quantity,
-          },
-        ],
+        items: itemsToLog.map((it) => ({
+          foodId: it.food.id,
+          quantity: it.quantity,
+        })),
       });
-      toast.success(`Added ${selectedFood.name} to ${mealType.toLowerCase()}`, 'Meal Logged');
+      toast.success(
+        itemsToLog.length === 1
+          ? `Added ${itemsToLog[0]!.food.name} to ${mealType.toLowerCase()}`
+          : `Added ${itemsToLog.length} foods to ${mealType.toLowerCase()}`,
+        'Meal Logged'
+      );
       onMealLogged();
       onClose();
     } catch (err: any) {
@@ -263,7 +389,7 @@ export const LogMealModal: React.FC<Props> = ({
                       className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition-all cursor-pointer ${
                         isActive
                           ? 'bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100 border-brand-500 shadow-xs'
-                          : 'bg-surface-50 dark:bg-surface-950/60 text-surface-500 dark:text-surface-400 border-surface-200 dark:border-surface-800 hover:text-gray-200 hover:border-surface-700'
+                          : 'bg-surface-50 dark:bg-surface-950/60 text-surface-600 dark:text-surface-400 border-surface-200 dark:border-surface-800 hover:text-surface-900 dark:hover:text-surface-100 hover:border-surface-400 dark:hover:border-surface-700'
                       }`}
                     >
                       {'badge' in f && <DietaryBadge type={f.badge} size="sm" />}
@@ -273,45 +399,90 @@ export const LogMealModal: React.FC<Props> = ({
                 })}
               </div>
 
-              {/* Search Results List */}
-              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+              {/* Quick Actions: Repeat Yesterday's Meal & Recently Logged Foods */}
+              {(matchingYesterdayMealItems.length > 0 || recentFoods.length > 0) && (
+                <div className="space-y-2">
+                  {matchingYesterdayMealItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleRepeatYesterdaysMeal}
+                      className="w-full py-2 px-3 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
+                    >
+                      <span>↻</span>
+                      <span>
+                        Repeat Yesterday&apos;s {mealType === 'SNACK' ? 'Snacks' : mealType.toLowerCase()} ({matchingYesterdayMealItems.length} {matchingYesterdayMealItems.length === 1 ? 'item' : 'items'})
+                      </span>
+                    </button>
+                  )}
+                  {recentFoods.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400">
+                        Recently Logged
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {recentFoods.map((rf) => (
+                          <button
+                            key={rf.id}
+                            type="button"
+                            onClick={() => setSelectedFood(rf)}
+                            className="px-2.5 py-1 rounded-lg bg-surface-100 dark:bg-surface-800 hover:bg-brand-500/15 border border-surface-200 dark:border-surface-700 text-[11px] font-medium text-surface-800 dark:text-surface-200 transition-colors cursor-pointer"
+                          >
+                            + {rf.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Search Results List (keyboard-accessible buttons) */}
+              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1" role="listbox" aria-label="Food search results">
                 {searching ? (
-                  <div className="py-8 text-center text-xs text-surface-400 dark:text-surface-500">Searching food library...</div>
+                  <div className="py-8 text-center text-xs text-surface-500 dark:text-surface-400">Searching food library...</div>
                 ) : searchResults.length === 0 ? (
                   <div className="py-8 text-center text-xs text-surface-500 dark:text-surface-400">
-                    No foods found for the selected filter. Try a different search query or select "All".
+                    No foods found for the selected filter. Try a different search query or select &quot;All&quot;.
                   </div>
                 ) : (
                   searchResults.map((food) => {
                     const isSelected = selectedFood?.id === food.id;
+                    const stagedCount = stagedItems.find((s) => s.food.id === food.id)?.quantity;
                     return (
-                      <div
+                      <button
                         key={food.id}
+                        type="button"
+                        aria-pressed={isSelected}
                         onClick={() => setSelectedFood(food)}
-                        className={`p-3 rounded-xl border cursor-pointer transition-all flex items-center justify-between ${
+                        className={`w-full text-left p-3 rounded-xl border cursor-pointer transition-all flex items-center justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
                           isSelected
                             ? 'bg-brand-600/15 border-brand-500'
-                            : 'bg-surface-50 dark:bg-surface-950/60 border-surface-200 dark:border-surface-800 hover:border-surface-700'
+                            : 'bg-surface-50 dark:bg-surface-950/60 border-surface-200 dark:border-surface-800 hover:border-surface-400 dark:hover:border-surface-700'
                         }`}
                       >
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <DietaryBadge type={food.dietaryType} size="sm" />
                             <p className="text-xs font-semibold text-surface-900 dark:text-surface-100">{food.name}</p>
                             {food.brand && (
-                              <span className="text-[10px] text-surface-400 dark:text-surface-500">({food.brand})</span>
+                              <span className="text-[10px] text-surface-500 dark:text-surface-400">({food.brand})</span>
+                            )}
+                            {stagedCount && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                                In list ×{stagedCount}
+                              </span>
                             )}
                           </div>
-                          <p className="text-[10px] text-surface-500 dark:text-surface-400 pl-5">
+                          <p className="text-[10px] text-surface-600 dark:text-surface-400 pl-5">
                             {food.servingLabel || `${food.servingSizeG}g`} • {food.proteinG}g P • {food.carbsG}g C • {food.fatG}g F
                           </p>
                         </div>
-                        <div className="text-right">
-                          <span className="text-xs font-bold text-brand-400">
+                        <div className="text-right shrink-0 ml-2">
+                          <span className="text-xs font-bold text-brand-600 dark:text-brand-400">
                             {food.caloriesKcal} kcal
                           </span>
                         </div>
-                      </div>
+                      </button>
                     );
                   })
                 )}
@@ -320,10 +491,10 @@ export const LogMealModal: React.FC<Props> = ({
               {/* Quantity Selector & Summary preview */}
               {selectedFood && (
                 <div className="p-4 bg-surface-50 dark:bg-surface-950 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3">
-                  <div className="flex justify-between items-center">
+                  <div className="flex justify-between items-center gap-2">
                     <div>
-                      <p className="text-xs font-semibold text-gray-200">Quantity / Servings</p>
-                      <p className="text-[10px] text-surface-400 dark:text-surface-500">
+                      <p className="text-xs font-semibold text-surface-900 dark:text-surface-100">Quantity / Servings</p>
+                      <p className="text-[10px] text-surface-600 dark:text-surface-400">
                         1 serving = {selectedFood.servingLabel || `${selectedFood.servingSizeG}g`}
                       </p>
                     </div>
@@ -373,11 +544,62 @@ export const LogMealModal: React.FC<Props> = ({
                       </p>
                     </div>
                     <div>
-                      <span className="text-[10px] text-surface-500 dark:text-surface-400">Fat</span>
-                      <p className="text-xs font-bold text-amber-400">
+                      <span className="text-[10px] text-surface-600 dark:text-surface-400">Fat</span>
+                      <p className="text-xs font-bold text-amber-600 dark:text-amber-400">
                         {(selectedFood.fatG * quantity).toFixed(1)}g
                       </p>
                     </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleStageSelectedFood}
+                    className="w-full py-2 px-3 rounded-xl bg-brand-600/10 hover:bg-brand-600/20 border border-brand-500/40 text-brand-700 dark:text-brand-300 text-xs font-bold transition-all cursor-pointer"
+                  >
+                    + Add {selectedFood.name} to Selection (Keep Modal Open)
+                  </button>
+                </div>
+              )}
+
+              {/* Staged Multi-Select List */}
+              {stagedItems.length > 0 && (
+                <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                      Selected Foods ({stagedItems.length})
+                    </p>
+                    <p className="text-[11px] font-mono font-bold text-surface-800 dark:text-surface-200">
+                      {Math.round(
+                        stagedItems.reduce((sum, it) => sum + it.food.caloriesKcal * it.quantity, 0)
+                      )}{' '}
+                      kcal total
+                    </p>
+                  </div>
+                  <div className="space-y-1.5 max-h-32 overflow-y-auto">
+                    {stagedItems.map((it) => (
+                      <div
+                        key={it.food.id}
+                        className="flex items-center justify-between text-xs bg-white dark:bg-surface-900 rounded-lg px-2.5 py-1.5 border border-surface-200 dark:border-surface-800"
+                      >
+                        <span className="truncate font-medium text-surface-900 dark:text-surface-100">
+                          {it.food.name}{' '}
+                          <span className="text-surface-500 dark:text-surface-400">× {it.quantity}</span>
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0 ml-2">
+                          <span className="font-mono text-[11px] text-brand-600 dark:text-brand-400">
+                            {Math.round(it.food.caloriesKcal * it.quantity)} kcal
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveStagedFood(it.food.id)}
+                            aria-label={`Remove ${it.food.name}`}
+                            className="text-red-600 dark:text-red-400 hover:underline text-[11px] font-bold cursor-pointer"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
@@ -418,7 +640,7 @@ export const LogMealModal: React.FC<Props> = ({
                       className={`flex-1 py-1.5 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border transition-all cursor-pointer ${
                         customDietaryType === opt.id
                           ? 'bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100 border-brand-500 shadow-xs'
-                          : 'bg-surface-50 dark:bg-surface-950/60 text-surface-500 dark:text-surface-400 border-surface-200 dark:border-surface-800 hover:text-gray-200'
+                          : 'bg-surface-50 dark:bg-surface-950/60 text-surface-600 dark:text-surface-400 border-surface-200 dark:border-surface-800 hover:text-surface-900 dark:hover:text-surface-100'
                       }`}
                     >
                       <DietaryBadge type={opt.id} size="sm" />
@@ -538,11 +760,15 @@ export const LogMealModal: React.FC<Props> = ({
           {activeTab === 'search' ? (
             <button
               type="button"
-              disabled={!selectedFood || submitting}
+              disabled={(stagedItems.length === 0 && !selectedFood) || submitting}
               onClick={handleAddSearchMeal}
               className="px-5 py-2 bg-brand-600 hover:bg-brand-500 disabled:opacity-50 text-white text-xs font-semibold rounded-xl shadow-lg shadow-brand-600/20 transition-all cursor-pointer"
             >
-              {submitting ? 'Adding...' : `Add to ${mealType.toLowerCase()}`}
+              {submitting
+                ? 'Adding...'
+                : stagedItems.length > 0
+                ? `Log ${stagedItems.length} ${stagedItems.length === 1 ? 'Food' : 'Foods'}`
+                : `Add to ${mealType.toLowerCase()}`}
             </button>
           ) : (
             <button

@@ -16,11 +16,21 @@ interface AuthState {
   user: User | null;
   isAuthenticated: boolean;
   isInitializing: boolean;
+  isDemo: boolean;
   setAuth: (token: string, user: User) => void;
   setUser: (user: User) => void;
+  enterDemo: () => void;
   finishInit: () => void;
   logout: () => void;
 }
+
+const DEMO_USER: User = {
+  id: 'demo-user-0000',
+  email: 'demo@physiqlab.app',
+  name: 'Alex Morgan (Demo)',
+  emailVerified: true,
+  preferences: { unitSystem: 'metric' },
+};
 
 const getStoredUser = (): User | null => {
   try {
@@ -42,6 +52,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   user: initialUser,
   isAuthenticated: false,
   isInitializing: Boolean(initialUser),
+  isDemo: false,
   setAuth: (token, user) => {
     localStorage.removeItem('token');
     localStorage.removeItem('refreshToken');
@@ -51,17 +62,29 @@ export const useAuthStore = create<AuthState>((set) => ({
       user,
       isAuthenticated: true,
       isInitializing: false,
+      isDemo: false,
     });
   },
   setUser: (user) => {
-    localStorage.setItem('user', JSON.stringify(user));
+    if (!useAuthStore.getState().isDemo) {
+      localStorage.setItem('user', JSON.stringify(user));
+    }
     set({ user });
+  },
+  enterDemo: () => {
+    set({
+      token: null,
+      user: DEMO_USER,
+      isAuthenticated: true,
+      isInitializing: false,
+      isDemo: true,
+    });
   },
   finishInit: () => set({ isInitializing: false }),
   logout: () => {
     localStorage.removeItem('token');
     localStorage.removeItem('refreshToken');
     localStorage.removeItem('user');
-    set({ token: null, user: null, isAuthenticated: false, isInitializing: false });
+    set({ token: null, user: null, isAuthenticated: false, isInitializing: false, isDemo: false });
   },
 }));

@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AIInsights } from './components/AIInsights';
 import { bodyCompApi } from '../../api/bodycomp.api';
 import { nutritionApi } from '../../api/nutrition.api';
+import { DEFAULT_NUTRITION_GOAL, formatLocalDate } from '../nutrition/constants';
 import { workoutApi } from '../../api/workout.api';
 
 interface Measurement {
@@ -119,7 +120,7 @@ const DashboardPage: React.FC = () => {
         console.error('Failed to fetch body composition reports:', err);
       }
 
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = formatLocalDate();
       try {
         const [summaryRes, goalRes, mealsRes] = await Promise.allSettled([
           nutritionApi.getDailySummary(todayStr),
@@ -188,8 +189,9 @@ const DashboardPage: React.FC = () => {
   const muscleObj = getMetric(latestReport, ['skeletal_muscle_mass', 'muscle_mass', 'fat_free_mass']);
 
   const caloriesConsumed = Math.round(dailySummary?.totalCalories || 0);
-  const caloriesGoal = nutritionGoal?.caloriesKcal || 2000;
+  const caloriesGoal = Number(nutritionGoal?.caloriesKcal) || DEFAULT_NUTRITION_GOAL.caloriesKcal;
   const caloriePct = caloriesGoal > 0 ? Math.min(Math.round((caloriesConsumed / caloriesGoal) * 100), 100) : 0;
+  const hasSufficientInsightData = Boolean(latestReport) || recentWorkouts.length > 0 || todayMeals.length > 0;
 
   const formattedTodayDate = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
@@ -198,131 +200,181 @@ const DashboardPage: React.FC = () => {
   });
 
   return (
-    <div className="mx-auto max-w-7xl space-y-8">
-      <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+    <div className="mx-auto max-w-7xl space-y-6">
+      <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h1 className="page-title">Dashboard</h1>
-          <p className="muted mt-1 text-sm">{formattedTodayDate} · Fitness & health summary</p>
+          <p className="muted mt-1 text-sm">{formattedTodayDate} · Fitness &amp; health summary</p>
         </div>
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={fetchDashboardData}
-            disabled={loading}
-            className="btn-secondary px-3.5 py-2 text-xs"
-          >
-            <span className={loading ? 'animate-spin' : ''}>↻</span> Refresh
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/body-composition/upload')}
-            className="btn-primary px-4 py-2 text-xs"
-          >
-            Upload scan
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={fetchDashboardData}
+          disabled={loading}
+          className="btn-secondary px-3.5 py-2 text-xs"
+        >
+          <span className={loading ? 'animate-spin' : ''}>↻</span> Refresh
+        </button>
       </div>
 
-      <AIInsights />
+      {/* Action-First Quick Actions */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <button
+          type="button"
+          onClick={() => navigate('/workouts')}
+          className="panel flex items-center gap-3 p-4 text-left transition-all hover:border-brand-500/60 hover:bg-brand-500/5 cursor-pointer"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-lg text-white shadow-sm">
+            ⏱
+          </span>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-surface-900 dark:text-surface-100">Start Workout</p>
+            <p className="muted truncate text-[11px]">Track sets &amp; volume</p>
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate('/nutrition')}
+          className="panel flex items-center gap-3 p-4 text-left transition-all hover:border-amber-500/60 hover:bg-amber-500/5 cursor-pointer"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-lg text-amber-600 dark:text-amber-400">
+            <IconFlame />
+          </span>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-surface-900 dark:text-surface-100">Log Meal</p>
+            <p className="muted truncate text-[11px]">Calories &amp; macros</p>
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate('/body-composition')}
+          className="panel flex items-center gap-3 p-4 text-left transition-all hover:border-emerald-500/60 hover:bg-emerald-500/5 cursor-pointer"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-lg text-emerald-600 dark:text-emerald-400">
+            <IconWeight />
+          </span>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-surface-900 dark:text-surface-100">Add Measurement</p>
+            <p className="muted truncate text-[11px]">Weight &amp; body stats</p>
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate('/body-composition/upload')}
+          className="panel flex items-center gap-3 p-4 text-left transition-all hover:border-sky-500/60 hover:bg-sky-500/5 cursor-pointer"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-lg text-sky-600 dark:text-sky-400">
+            <IconChart />
+          </span>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-surface-900 dark:text-surface-100">Upload Scan</p>
+            <p className="muted truncate text-[11px]">InBody / DEXA OCR</p>
+          </div>
+        </button>
+      </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4 md:gap-6">
-        <div className="panel group relative overflow-hidden p-6 transition-colors hover:border-surface-300 dark:hover:border-surface-700">
+      {/* Today's Progress (compact 2-col on mobile, 4-col on desktop) */}
+      <div className="space-y-3">
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400">
+          Today&apos;s Progress
+        </h2>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 md:gap-4">
+        <div className="panel group relative overflow-hidden p-4 sm:p-5 transition-colors hover:border-surface-300 dark:hover:border-surface-700">
           <div className="flex items-start justify-between">
-            <span className="muted text-xs font-semibold uppercase tracking-wider">Latest weight</span>
-            <span className="rounded-lg bg-brand-500/10 p-2 text-brand-600 dark:text-brand-400">
+            <span className="muted text-[11px] font-semibold uppercase tracking-wider">Latest weight</span>
+            <span className="hidden sm:inline-flex rounded-lg bg-brand-500/10 p-2 text-brand-600 dark:text-brand-400">
               <IconWeight />
             </span>
           </div>
           {loading ? (
-            <div className="mt-3 h-8 w-2/3 animate-pulse rounded bg-surface-100 dark:bg-surface-800" />
+            <div className="mt-2 h-7 w-2/3 animate-pulse rounded bg-surface-100 dark:bg-surface-800" />
           ) : weightObj ? (
             <div>
-              <p className="mt-2 font-mono text-3xl font-bold text-surface-900 dark:text-surface-100">
+              <p className="mt-1.5 font-mono text-2xl sm:text-3xl font-bold text-surface-900 dark:text-surface-100">
                 {weightObj.value}{' '}
-                <span className="text-lg font-normal text-surface-500">{weightObj.unit || 'kg'}</span>
+                <span className="text-sm sm:text-base font-normal text-surface-500">{weightObj.unit || 'kg'}</span>
               </p>
               {latestReport?.reportDate && (
-                <p className="muted mt-2 text-xs font-medium">Scan on {latestReport.reportDate}</p>
+                <p className="muted mt-1 text-[11px] font-medium">Logged {latestReport.reportDate}</p>
               )}
             </div>
           ) : (
             <div>
-              <p className="mt-2 text-3xl font-bold text-surface-400">-- kg</p>
-              <p className="mt-2 text-xs text-surface-400">No scan data logged yet</p>
+              <p className="mt-1.5 text-2xl font-bold text-surface-400">-- kg</p>
+              <p className="mt-1 text-[11px] text-surface-400">No data yet</p>
             </div>
           )}
           <Link to="/body-composition" className="absolute inset-0 z-10" aria-label="View Body Composition" />
         </div>
 
-        <div className="panel group relative overflow-hidden p-6 transition-colors hover:border-surface-300 dark:hover:border-surface-700">
+        <div className="panel group relative overflow-hidden p-4 sm:p-5 transition-colors hover:border-surface-300 dark:hover:border-surface-700">
           <div className="flex items-start justify-between">
-            <span className="muted text-xs font-semibold uppercase tracking-wider">Body fat %</span>
-            <span className="rounded-lg bg-sky-500/10 p-2 text-sky-600 dark:text-sky-400">
+            <span className="muted text-[11px] font-semibold uppercase tracking-wider">Body fat %</span>
+            <span className="hidden sm:inline-flex rounded-lg bg-sky-500/10 p-2 text-sky-600 dark:text-sky-400">
               <IconChart />
             </span>
           </div>
           {loading ? (
-            <div className="mt-3 h-8 w-2/3 animate-pulse rounded bg-surface-100 dark:bg-surface-800" />
+            <div className="mt-2 h-7 w-2/3 animate-pulse rounded bg-surface-100 dark:bg-surface-800" />
           ) : bodyFatObj ? (
             <div>
-              <p className="mt-2 font-mono text-3xl font-bold text-surface-900 dark:text-surface-100">
-                {bodyFatObj.value} <span className="text-lg font-normal text-surface-500">%</span>
+              <p className="mt-1.5 font-mono text-2xl sm:text-3xl font-bold text-surface-900 dark:text-surface-100">
+                {bodyFatObj.value} <span className="text-sm sm:text-base font-normal text-surface-500">%</span>
               </p>
               {latestReport?.reportType && (
-                <p className="mt-2 text-xs font-medium text-sky-600 dark:text-sky-400">{latestReport.reportType} report</p>
+                <p className="mt-1 text-[11px] font-medium text-sky-600 dark:text-sky-400">{latestReport.reportType} report</p>
               )}
             </div>
           ) : (
             <div>
-              <p className="mt-2 text-3xl font-bold text-surface-400">-- %</p>
-              <p className="mt-2 text-xs text-surface-400">No scan data logged yet</p>
+              <p className="mt-1.5 text-2xl font-bold text-surface-400">-- %</p>
+              <p className="mt-1 text-[11px] text-surface-400">No data yet</p>
             </div>
           )}
           <Link to="/body-composition" className="absolute inset-0 z-10" aria-label="View Body Composition" />
         </div>
 
-        <div className="panel group relative overflow-hidden p-6 transition-colors hover:border-surface-300 dark:hover:border-surface-700">
+        <div className="panel group relative overflow-hidden p-4 sm:p-5 transition-colors hover:border-surface-300 dark:hover:border-surface-700">
           <div className="flex items-start justify-between">
-            <span className="muted text-xs font-semibold uppercase tracking-wider">Muscle mass</span>
-            <span className="rounded-lg bg-emerald-500/10 p-2 text-emerald-600 dark:text-emerald-400">
+            <span className="muted text-[11px] font-semibold uppercase tracking-wider">Muscle mass</span>
+            <span className="hidden sm:inline-flex rounded-lg bg-emerald-500/10 p-2 text-emerald-600 dark:text-emerald-400">
               <IconMuscle />
             </span>
           </div>
           {loading ? (
-            <div className="mt-3 h-8 w-2/3 animate-pulse rounded bg-surface-100 dark:bg-surface-800" />
+            <div className="mt-2 h-7 w-2/3 animate-pulse rounded bg-surface-100 dark:bg-surface-800" />
           ) : muscleObj ? (
             <div>
-              <p className="mt-2 font-mono text-3xl font-bold text-surface-900 dark:text-surface-100">
+              <p className="mt-1.5 font-mono text-2xl sm:text-3xl font-bold text-surface-900 dark:text-surface-100">
                 {muscleObj.value}{' '}
-                <span className="text-lg font-normal text-surface-500">{muscleObj.unit || 'kg'}</span>
+                <span className="text-sm sm:text-base font-normal text-surface-500">{muscleObj.unit || 'kg'}</span>
               </p>
-              <p className="mt-2 text-xs font-medium text-emerald-600 dark:text-emerald-400">Skeletal muscle</p>
+              <p className="mt-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">Skeletal muscle</p>
             </div>
           ) : (
             <div>
-              <p className="mt-2 text-3xl font-bold text-surface-400">-- kg</p>
-              <p className="mt-2 text-xs text-surface-400">No scan data logged yet</p>
+              <p className="mt-1.5 text-2xl font-bold text-surface-400">-- kg</p>
+              <p className="mt-1 text-[11px] text-surface-400">No data yet</p>
             </div>
           )}
           <Link to="/body-composition" className="absolute inset-0 z-10" aria-label="View Body Composition" />
         </div>
 
-        <div className="panel group relative overflow-hidden p-6 transition-colors hover:border-surface-300 dark:hover:border-surface-700">
+        <div className="panel group relative overflow-hidden p-4 sm:p-5 transition-colors hover:border-surface-300 dark:hover:border-surface-700">
           <div className="flex items-start justify-between">
-            <span className="muted text-xs font-semibold uppercase tracking-wider">Today&apos;s calories</span>
-            <span className="rounded-lg bg-amber-500/10 p-2 text-amber-600 dark:text-amber-400">
+            <span className="muted text-[11px] font-semibold uppercase tracking-wider">Today&apos;s calories</span>
+            <span className="hidden sm:inline-flex rounded-lg bg-amber-500/10 p-2 text-amber-600 dark:text-amber-400">
               <IconFlame />
             </span>
           </div>
           {loading ? (
-            <div className="mt-3 h-8 w-2/3 animate-pulse rounded bg-surface-100 dark:bg-surface-800" />
+            <div className="mt-2 h-7 w-2/3 animate-pulse rounded bg-surface-100 dark:bg-surface-800" />
           ) : (
             <div>
-              <p className="mt-2 font-mono text-3xl font-bold text-surface-900 dark:text-surface-100">
+              <p className="mt-1.5 font-mono text-xl sm:text-2xl font-bold text-surface-900 dark:text-surface-100">
                 {caloriesConsumed}{' '}
-                <span className="text-base font-normal text-surface-500">/ {caloriesGoal} kcal</span>
+                <span className="text-xs sm:text-sm font-normal text-surface-500">/ {caloriesGoal} kcal</span>
               </p>
-              <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full border border-surface-200 bg-surface-100 dark:border-surface-800 dark:bg-surface-950">
+              <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full border border-surface-200 bg-surface-100 dark:border-surface-800 dark:bg-surface-950">
                 <div
                   className="h-full rounded-full bg-brand-500 transition-all duration-500"
                   style={{ width: `${caloriePct}%` }}
@@ -332,21 +384,39 @@ const DashboardPage: React.FC = () => {
           )}
           <Link to="/nutrition" className="absolute inset-0 z-10" aria-label="View Nutrition" />
         </div>
+        </div>
       </div>
 
-      {latestReport && (
+      {/* Show AI Insights once the user has enough logged data */}
+      {!loading && hasSufficientInsightData && <AIInsights />}
+
+      {latestReport && (() => {
+        const isManualReport = (latestReport.source || '').toUpperCase() === 'MANUAL';
+        const formattedReportDate = (() => {
+          const parsed = new Date(`${latestReport.reportDate}T00:00:00`);
+          return Number.isNaN(parsed.getTime())
+            ? latestReport.reportDate
+            : parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        })();
+        return (
         <div className="panel flex flex-col items-start justify-between gap-6 p-6 md:flex-row md:items-center">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <span className="rounded bg-brand-500/15 px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-brand-700 dark:text-brand-400">
-                Latest scan
+                {isManualReport ? 'Latest record' : 'Latest scan'}
               </span>
-              <span className="muted text-xs">({latestReport.reportDate})</span>
+              <span className="muted text-xs">({formattedReportDate})</span>
             </div>
             <h3 className="text-lg font-bold text-surface-900 dark:text-surface-100">
-              {latestReport.reportType || 'Body scan'} report ({latestReport.source || 'OCR'})
+              {isManualReport
+                ? `${latestReport.reportType || 'Body composition'} report`
+                : `${latestReport.reportType || 'Body scan'} report (${latestReport.source || 'OCR'})`}
             </h3>
-            <p className="muted text-xs">Synced from your latest DEXA / InBody report upload.</p>
+            <p className="muted text-xs">
+              {isManualReport
+                ? `Manually recorded on ${formattedReportDate}.`
+                : `Extracted from your latest ${latestReport.reportType || 'body composition'} report upload.`}
+            </p>
           </div>
 
           <div className="flex w-full flex-wrap items-center gap-3 md:w-auto">
@@ -383,7 +453,8 @@ const DashboardPage: React.FC = () => {
             </button>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <div className="panel flex flex-col justify-between p-6">
@@ -413,11 +484,13 @@ const DashboardPage: React.FC = () => {
                       </h4>
                       <p className="muted mt-0.5 text-xs">
                         {workout.startedAt ? new Date(workout.startedAt).toLocaleDateString() : 'Recent'}
-                        {workout.durationMinutes ? ` · ${workout.durationMinutes} mins` : ''}
+                        {workout.durationMinutes
+                          ? ` · ${workout.durationMinutes} ${workout.durationMinutes === 1 ? 'minute' : 'minutes'}`
+                          : ''}
                       </p>
                     </div>
                     <span className="rounded-lg bg-brand-500/10 px-2.5 py-1 text-xs font-medium text-brand-700 dark:text-brand-400">
-                      {workout.sets?.length || 0} sets
+                      {workout.sets?.length || 0} {(workout.sets?.length || 0) === 1 ? 'set' : 'sets'}
                     </span>
                   </div>
                 ))}
@@ -462,7 +535,9 @@ const DashboardPage: React.FC = () => {
                       <h4 className="text-sm font-semibold capitalize text-surface-900 dark:text-surface-100">
                         {meal.mealType?.toLowerCase() || 'Meal'}
                       </h4>
-                      <p className="muted mt-0.5 text-xs">{meal.items?.length || 0} items logged</p>
+                      <p className="muted mt-0.5 text-xs">
+                        {meal.items?.length || 0} {(meal.items?.length || 0) === 1 ? 'item' : 'items'} logged
+                      </p>
                     </div>
                     <span className="rounded-lg bg-amber-500/10 px-2.5 py-1 font-mono text-xs font-semibold text-amber-700 dark:text-amber-400">
                       {Math.round(meal.totals?.calories || 0)} kcal

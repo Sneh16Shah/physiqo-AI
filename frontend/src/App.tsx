@@ -7,8 +7,8 @@ import { useAuthStore } from './stores/authStore';
 
 function App() {
   useEffect(() => {
-    const { isInitializing, token, user, setAuth, logout, finishInit } = useAuthStore.getState();
-    if (!isInitializing || token) {
+    const { isInitializing, isDemo, token, user, setAuth, logout, finishInit } = useAuthStore.getState();
+    if (!isInitializing || token || isDemo) {
       if (isInitializing) finishInit();
       return;
     }

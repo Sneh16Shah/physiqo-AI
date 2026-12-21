@@ -5,7 +5,6 @@ const navigation = [
   { name: 'Body Composition', href: '/body-composition', icon: '🏋️' },
   { name: 'Workouts', href: '/workouts', icon: '💪' },
   { name: 'Nutrition', href: '/nutrition', icon: '🥗' },
-  { name: 'Products', href: '/products', icon: '🛒' },
   { name: 'Profile', href: '/profile', icon: '👤' },
 ];
 

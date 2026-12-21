@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { nutritionApi } from '../../../api/nutrition.api';
 import { toast } from '../../../stores/toastStore';
+import { DEFAULT_NUTRITION_GOAL } from '../constants';
 
 interface Props {
   isOpen: boolean;
@@ -20,18 +21,18 @@ export const NutritionGoalModal: React.FC<Props> = ({
   currentGoal,
   onGoalUpdated,
 }) => {
-  const [calories, setCalories] = useState<number>(currentGoal.caloriesKcal || 2200);
-  const [protein, setProtein] = useState<number>(currentGoal.proteinG || 160);
-  const [carbs, setCarbs] = useState<number>(currentGoal.carbsG || 220);
-  const [fat, setFat] = useState<number>(currentGoal.fatG || 65);
+  const [calories, setCalories] = useState<number>(currentGoal.caloriesKcal || DEFAULT_NUTRITION_GOAL.caloriesKcal);
+  const [protein, setProtein] = useState<number>(currentGoal.proteinG || DEFAULT_NUTRITION_GOAL.proteinG);
+  const [carbs, setCarbs] = useState<number>(currentGoal.carbsG || DEFAULT_NUTRITION_GOAL.carbsG);
+  const [fat, setFat] = useState<number>(currentGoal.fatG || DEFAULT_NUTRITION_GOAL.fatG);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
-      setCalories(currentGoal.caloriesKcal || 2200);
-      setProtein(currentGoal.proteinG || 160);
-      setCarbs(currentGoal.carbsG || 220);
-      setFat(currentGoal.fatG || 65);
+      setCalories(currentGoal.caloriesKcal || DEFAULT_NUTRITION_GOAL.caloriesKcal);
+      setProtein(currentGoal.proteinG || DEFAULT_NUTRITION_GOAL.proteinG);
+      setCarbs(currentGoal.carbsG || DEFAULT_NUTRITION_GOAL.carbsG);
+      setFat(currentGoal.fatG || DEFAULT_NUTRITION_GOAL.fatG);
     }
   }, [isOpen, currentGoal]);
 

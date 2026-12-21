@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import axios from 'axios';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -20,7 +21,55 @@ const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const setAuth = useAuthStore((state) => state.setAuth);
+  const enterDemo = useAuthStore((state) => state.enterDemo);
   const [apiError, setApiError] = useState<string | null>(null);
+  const [serverStatus, setServerStatus] = useState<'checking' | 'waking' | 'ready'>('checking');
+
+  const checkServerHealth = useCallback(async () => {
+    try {
+      const res = await axios.get('/api/v1/health', { timeout: 6000 });
+      const st = String(res.data?.status || '').toUpperCase();
+      if (res.status >= 200 && res.status < 300 && (st === 'UP' || st === 'OK')) {
+        setServerStatus('ready');
+        return true;
+      }
+    } catch {
+      // Backend is still starting up or unreachable
+    }
+    return false;
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    const wakingTimer = setTimeout(() => {
+      if (!cancelled) setServerStatus((prev) => (prev === 'ready' ? 'ready' : 'waking'));
+    }, 2200);
+
+    const poll = async () => {
+      const healthy = await checkServerHealth();
+      if (cancelled) return;
+      if (healthy) {
+        setServerStatus('ready');
+      } else {
+        setServerStatus('waking');
+        retryTimer = setTimeout(poll, 3500);
+      }
+    };
+
+    poll();
+    return () => {
+      cancelled = true;
+      clearTimeout(wakingTimer);
+      if (retryTimer) clearTimeout(retryTimer);
+    };
+  }, [checkServerHealth]);
+
+  const handleTryDemo = () => {
+    enterDemo();
+    toast.success('Welcome to the interactive 90-day demo (read-only).', 'Demo Mode Active');
+    navigate('/');
+  };
 
   // Forgot / Reset Password Modal State
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
@@ -85,17 +134,35 @@ const LoginPage: React.FC = () => {
       toast.success('Welcome back!', 'Logged in successfully');
       navigate('/');
     } catch (error: any) {
-      let errMsg = 'Invalid email or password. Please check your credentials.';
-      const resData = error.response?.data;
+      const status: number | undefined = error?.response?.status;
+      const resData = error?.response?.data;
+      const isNetworkOrStartupError =
+        !error?.response ||
+        error?.code === 'ECONNABORTED' ||
+        error?.code === 'ERR_NETWORK' ||
+        status === 0 ||
+        status === 502 ||
+        status === 503 ||
+        status === 504;
 
-      if (resData?.details && Array.isArray(resData.details) && resData.details.length > 0) {
+      let errMsg: string;
+      if (isNetworkOrStartupError) {
+        setServerStatus('waking');
+        errMsg = 'Unable to reach the server right now (it may still be waking up). Please wait a moment and try again.';
+      } else if (status === 429) {
+        errMsg = 'Too many login attempts. Please wait a minute and try again.';
+      } else if (resData?.details && Array.isArray(resData.details) && resData.details.length > 0) {
         errMsg = resData.details.map((d: any) => `${d.field ? d.field + ': ' : ''}${d.issue}`).join(' | ');
       } else if (resData?.message) {
         errMsg = resData.message;
+      } else if (status === 401 || status === 403) {
+        errMsg = 'Invalid email or password. Please check your credentials.';
+      } else {
+        errMsg = 'Could not sign in due to a temporary server error. Please try again.';
       }
 
       setApiError(errMsg);
-      toast.error(errMsg, 'Login Failed');
+      toast.error(errMsg, isNetworkOrStartupError ? 'Server Connecting' : 'Login Failed');
     }
   };
 
@@ -167,7 +234,30 @@ const LoginPage: React.FC = () => {
           </div>
         )}
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        {serverStatus !== 'ready' && (
+          <div className="mb-5 flex flex-col items-center gap-3 rounded-xl border border-brand-500/30 bg-brand-500/5 p-5 text-center">
+            <div className="h-7 w-7 animate-spin rounded-full border-2 border-brand-500 border-t-transparent" />
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-surface-900 dark:text-surface-100">
+                {serverStatus === 'waking' ? 'Waking up the server…' : 'Connecting to server…'}
+              </p>
+              <p className="text-xs text-surface-600 dark:text-surface-400">
+                {serverStatus === 'waking'
+                  ? 'Free-tier hosting can take 30–50 seconds on first load. Sign-in will unlock automatically once connected.'
+                  : 'Verifying connection before enabling sign-in.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleTryDemo}
+              className="mt-1 w-full rounded-xl bg-brand-600 px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-brand-600/20 hover:bg-brand-500 transition-all cursor-pointer"
+            >
+              ✨ Try Interactive Demo (Instant — 90-Day Data)
+            </button>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit(onSubmit)} className={serverStatus !== 'ready' ? 'hidden' : 'space-y-4'}>
           <div>
             <label className="mb-1 block text-sm font-medium text-surface-700 dark:text-surface-300">Email</label>
             <input
@@ -200,10 +290,30 @@ const LoginPage: React.FC = () => {
             />
             {errors.password && <p className="mt-1 text-xs text-red-500">{errors.password.message}</p>}
           </div>
-          <button type="submit" disabled={isSubmitting} className="btn-primary w-full">
+          <button type="submit" disabled={isSubmitting || serverStatus !== 'ready'} className="btn-primary w-full">
             {isSubmitting ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
+
+        {serverStatus === 'ready' && (
+          <div className="mt-4 space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="h-px flex-1 bg-surface-200 dark:bg-surface-800" />
+              <span className="text-[11px] font-medium uppercase tracking-wider text-surface-400">or</span>
+              <div className="h-px flex-1 bg-surface-200 dark:bg-surface-800" />
+            </div>
+            <button
+              type="button"
+              onClick={handleTryDemo}
+              className="w-full rounded-xl border border-brand-500/40 bg-brand-500/10 px-4 py-2.5 text-xs font-bold text-brand-700 hover:bg-brand-500/20 dark:text-brand-300 transition-all cursor-pointer"
+            >
+              ✨ Try Interactive Demo (90-Day Sample Data)
+            </button>
+            <p className="text-center text-[11px] text-surface-500 dark:text-surface-400">
+              Explore workouts, progressive overload, DEXA scans, nutrition &amp; AI insights — no account required.
+            </p>
+          </div>
+        )}
         <p className="mt-5 text-center text-sm text-surface-500 dark:text-surface-400">
           Don&apos;t have an account?{' '}
           <Link to="/register" className="font-medium text-brand-700 hover:underline dark:text-brand-400">

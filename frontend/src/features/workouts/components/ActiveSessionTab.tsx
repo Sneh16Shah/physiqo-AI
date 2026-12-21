@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { workoutApi } from '../../../api/workout.api';
 import { toast } from '../../../stores/toastStore';
 
@@ -71,6 +71,7 @@ interface Props {
   setActiveSession: React.Dispatch<React.SetStateAction<ActiveSessionData | null>>;
   onSessionFinished: () => void;
   onOpenExercisePicker: () => void;
+  onStartFromTemplate?: () => void;
 }
 
 export const ActiveSessionTab: React.FC<Props> = ({
@@ -78,9 +79,15 @@ export const ActiveSessionTab: React.FC<Props> = ({
   setActiveSession,
   onSessionFinished,
   onOpenExercisePicker,
+  onStartFromTemplate,
 }) => {
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
   const [finishing, setFinishing] = useState<boolean>(false);
+  const [loadingLastWorkout, setLoadingLastWorkout] = useState<boolean>(false);
+  const [unfinishedDialogCount, setUnfinishedDialogCount] = useState<number | null>(null);
+  const [prevPerformanceMap, setPrevPerformanceMap] = useState<Record<string, string>>({});
+  const [restSecondsLeft, setRestSecondsLeft] = useState<number | null>(null);
+  const [restDuration, setRestDuration] = useState<number>(90);
 
   // Timer tick
   useEffect(() => {
@@ -100,6 +107,79 @@ export const ActiveSessionTab: React.FC<Props> = ({
     return () => clearInterval(interval);
   }, [activeSession]);
 
+  // Rest timer countdown
+  useEffect(() => {
+    if (restSecondsLeft === null || restSecondsLeft <= 0) return;
+    const interval = setInterval(() => {
+      setRestSecondsLeft((prev) => {
+        if (prev === null) return null;
+        return prev <= 1 ? 0 : prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [restSecondsLeft]);
+
+  // Fetch previous workout weights & reps for each exercise
+  useEffect(() => {
+    let cancelled = false;
+    workoutApi
+      .getWorkoutSessions({ size: 25 })
+      .then((res) => {
+        if (cancelled) return;
+        const list = res.data?.content || res.data || [];
+        const map: Record<string, string> = {};
+        if (Array.isArray(list)) {
+          for (const sess of list) {
+            for (const s of sess.sets || []) {
+              if (!s.completed) continue;
+              const name = (s.exercise?.name || s.exerciseName || '').trim().toLowerCase();
+              if (!name || map[name]) continue;
+              const t = (s.setType || '').toUpperCase();
+              if (t === 'WARMUP') continue;
+              const cardio = getCardioKind(name);
+              if (cardio) {
+                const parts: string[] = [];
+                if (s.distanceMeters != null && Number(s.distanceMeters) > 0) {
+                  parts.push(`${(Number(s.distanceMeters) / 1000).toFixed(1)} km`);
+                }
+                if (s.durationSeconds != null && Number(s.durationSeconds) > 0) {
+                  parts.push(`${Math.round(Number(s.durationSeconds) / 60)} min`);
+                }
+                if (parts.length > 0) map[name] = parts.join(' · ');
+              } else {
+                const w = Number(s.weightKg) || 0;
+                const r = Number(s.reps) || 0;
+                if (w > 0 || r > 0) {
+                  map[name] = `${w}kg × ${r}`;
+                }
+              }
+            }
+          }
+        }
+        setPrevPerformanceMap(map);
+      })
+      .catch(() => {
+        // non-critical hint; ignore errors
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSession?.idempotencyKey]);
+
+  const liveTotalVolume = useMemo(() => {
+    if (!activeSession) return 0;
+    let total = 0;
+    for (const ex of activeSession.exercises) {
+      if (getCardioKind(ex.exerciseName)) continue;
+      for (const s of ex.sets) {
+        if (s.completed && s.setType !== 'WARMUP' && s.setType !== 'ASSISTED') {
+          total += (Number(s.weightKg) || 0) * (Number(s.reps) || 0);
+        }
+      }
+    }
+    return Math.round(total);
+  }, [activeSession]);
+
   const formatTimer = (totalSec: number) => {
     const hrs = Math.floor(totalSec / 3600);
     const mins = Math.floor((totalSec % 3600) / 60);
@@ -112,23 +192,71 @@ export const ActiveSessionTab: React.FC<Props> = ({
     return `${pad(mins)}:${pad(secs)}`;
   };
 
-  const handleStartNewSession = (name: string = 'Custom Workout') => {
+  const handleStartNewSession = (name: string = 'Live Workout') => {
     setActiveSession({
       idempotencyKey: generateIdempotencyKey(),
       sessionName: name,
       startedAt: new Date().toISOString(),
-      exercises: [
-        {
-          exerciseId: 'default-bench',
-          exerciseName: 'Bench Press',
-          sets: [
-            { setNumber: 1, weightKg: 60, reps: 10, completed: false },
-            { setNumber: 2, weightKg: 70, reps: 8, completed: false },
-            { setNumber: 3, weightKg: 80, reps: 6, completed: false },
-          ],
-        },
-      ],
+      exercises: [],
     });
+  };
+
+  const handleRepeatLastWorkout = async () => {
+    if (loadingLastWorkout) return;
+    setLoadingLastWorkout(true);
+    try {
+      const res = await workoutApi.getWorkoutSessions({ size: 1 });
+      const list = res.data?.content || res.data || [];
+      const last = Array.isArray(list) ? list[0] : null;
+      if (!last || !Array.isArray(last.sets) || last.sets.length === 0) {
+        toast.info('No previous workout found to repeat yet. Add an exercise to start!', 'No History Found');
+        return;
+      }
+
+      const grouped = new Map<string, ActiveExerciseItem>();
+      for (const s of last.sets) {
+        const exId = s.exercise?.id || s.exerciseName || s.exercise?.name || `ex-${grouped.size + 1}`;
+        const exName = s.exercise?.name || s.exerciseName || 'Exercise';
+        const key = String(exId);
+        const existing: ActiveExerciseItem = grouped.get(key) || {
+          exerciseId: String(s.exercise?.id || exName),
+          exerciseName: exName,
+          sets: [],
+        };
+        existing.sets.push({
+          setNumber: existing.sets.length + 1,
+          setType: (s.setType === 'WARMUP' || s.setType === 'ASSISTED' ? s.setType : 'WORKING') as SetType,
+          weightKg: s.weightKg != null ? Number(s.weightKg) : '',
+          reps: s.reps != null ? Number(s.reps) : '',
+          distanceKm:
+            s.distanceMeters != null && Number(s.distanceMeters) > 0
+              ? Number((Number(s.distanceMeters) / 1000).toFixed(2))
+              : '',
+          speedKmh: s.speedKph != null && Number(s.speedKph) > 0 ? Number(s.speedKph) : '',
+          inclinePct: s.inclinePercent != null ? Number(s.inclinePercent) : '',
+          durationMinutes:
+            s.durationSeconds != null && Number(s.durationSeconds) > 0
+              ? Number((Number(s.durationSeconds) / 60).toFixed(1))
+              : '',
+          completed: false,
+        });
+        grouped.set(key, existing);
+      }
+
+      const repeatedExercises = Array.from(grouped.values());
+      setActiveSession((prev) => ({
+        idempotencyKey: prev?.idempotencyKey || generateIdempotencyKey(),
+        sessionName: last.sessionName || 'Repeated Workout',
+        startedAt: prev?.startedAt || new Date().toISOString(),
+        exercises: repeatedExercises,
+      }));
+      toast.success(`Loaded ${repeatedExercises.length} exercise${repeatedExercises.length === 1 ? '' : 's'} from your last workout.`, 'Workout Loaded');
+    } catch (err) {
+      console.error('Failed to load last workout:', err);
+      toast.error('Could not load your last workout. Please try again.', 'Load Failed');
+    } finally {
+      setLoadingLastWorkout(false);
+    }
   };
 
   const handleAddSet = (exerciseIdx: number) => {
@@ -169,7 +297,11 @@ export const ActiveSessionTab: React.FC<Props> = ({
     const targetSet = targetEx.sets[setIdx];
 
     if (field === 'completed') {
-      targetSet.completed = !targetSet.completed;
+      const willComplete = !targetSet.completed;
+      targetSet.completed = willComplete;
+      if (willComplete) {
+        setRestSecondsLeft(restDuration);
+      }
     } else if (field === 'setType') {
       targetSet.setType = cycleSetType(targetSet.setType);
     } else if (val === '') {
@@ -230,21 +362,21 @@ export const ActiveSessionTab: React.FC<Props> = ({
     });
   };
 
-  const handleFinishSession = async () => {
-    if (!activeSession || finishing) return;
+  const persistSession = async (sessionToSave: ActiveSessionData) => {
+    if (finishing) return;
     setFinishing(true);
 
     // Ensure a stable idempotency key is persisted on the local draft before sending,
     // so retries after network/server failures never create duplicate sessions.
-    const idempotencyKey = activeSession.idempotencyKey || generateIdempotencyKey();
-    if (!activeSession.idempotencyKey) {
+    const idempotencyKey = sessionToSave.idempotencyKey || generateIdempotencyKey();
+    if (!activeSession?.idempotencyKey) {
       setActiveSession((prev) => (prev ? { ...prev, idempotencyKey } : prev));
     }
 
     try {
       // Calculate working volume (exclude WARMUP, ASSISTED, and cardio)
       let totalVolumeKg = 0;
-      activeSession.exercises.forEach((ex) => {
+      sessionToSave.exercises.forEach((ex) => {
         if (getCardioKind(ex.exerciseName)) return;
         ex.sets.forEach((s) => {
           if (s.completed && s.setType !== 'WARMUP' && s.setType !== 'ASSISTED') {
@@ -254,7 +386,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
       });
 
       const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-      const setsPayload = activeSession.exercises.flatMap((ex) => {
+      const setsPayload = sessionToSave.exercises.flatMap((ex) => {
         const exerciseRef = uuidPattern.test(ex.exerciseId)
           ? { id: ex.exerciseId }
           : { name: ex.exerciseName };
@@ -294,20 +426,21 @@ export const ActiveSessionTab: React.FC<Props> = ({
       });
 
       const payload = {
-        planId: activeSession.planId || null,
+        planId: sessionToSave.planId || null,
         idempotencyKey,
-        sessionName: activeSession.sessionName,
-        startedAt: activeSession.startedAt,
+        sessionName: sessionToSave.sessionName,
+        startedAt: sessionToSave.startedAt,
         completedAt: new Date().toISOString(),
         durationMinutes: Math.max(1, Math.ceil(elapsedSeconds / 60)),
         totalVolumeKg: Math.round(totalVolumeKg),
-        notes: `Completed workout session with ${activeSession.exercises.length} exercises.`,
+        notes: `Completed workout session with ${sessionToSave.exercises.length} ${sessionToSave.exercises.length === 1 ? 'exercise' : 'exercises'}.`,
         sets: setsPayload,
       };
 
       await workoutApi.startWorkoutSession(payload, { idempotencyKey });
 
       // Clear local draft ONLY after the single transactional save succeeds.
+      setUnfinishedDialogCount(null);
       setActiveSession(null);
       toast.success('Workout session saved to history.', 'Workout Complete');
       onSessionFinished();
@@ -322,20 +455,101 @@ export const ActiveSessionTab: React.FC<Props> = ({
     }
   };
 
+  const handleFinishSession = async () => {
+    if (!activeSession || finishing) return;
+    const totalSets = activeSession.exercises.reduce((sum, ex) => sum + ex.sets.length, 0);
+    if (activeSession.exercises.length === 0 || totalSets === 0) {
+      toast.info('Add at least one exercise before finishing the workout.', 'Empty Session');
+      return;
+    }
+    const unfinishedCount = activeSession.exercises.reduce(
+      (count, ex) => count + ex.sets.filter((s) => !s.completed).length,
+      0
+    );
+    if (unfinishedCount > 0) {
+      setUnfinishedDialogCount(unfinishedCount);
+      return;
+    }
+    await persistSession(activeSession);
+  };
+
+  const handleCompleteUnfinishedAndSave = async () => {
+    if (!activeSession) return;
+    const completedSession: ActiveSessionData = {
+      ...activeSession,
+      exercises: activeSession.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) => (s.completed ? s : { ...s, completed: true })),
+      })),
+    };
+    setUnfinishedDialogCount(null);
+    await persistSession(completedSession);
+  };
+
+  const handleDiscardUnfinishedAndSave = async () => {
+    if (!activeSession) return;
+    const filteredExercises = activeSession.exercises
+      .map((ex) => {
+        const completedSets = ex.sets
+          .filter((s) => s.completed)
+          .map((s, idx) => ({ ...s, setNumber: idx + 1 }));
+        return { ...ex, sets: completedSets };
+      })
+      .filter((ex) => ex.sets.length > 0);
+
+    if (filteredExercises.length === 0) {
+      setUnfinishedDialogCount(null);
+      toast.info(
+        'No completed sets remain to save. Continue your workout or discard the session.',
+        'Nothing to Save'
+      );
+      return;
+    }
+
+    const filteredSession: ActiveSessionData = {
+      ...activeSession,
+      exercises: filteredExercises,
+    };
+    setUnfinishedDialogCount(null);
+    await persistSession(filteredSession);
+  };
+
   if (!activeSession) {
     return (
-      <div className="py-20 text-center space-y-4 bg-surface-50 dark:bg-surface-950 rounded-2xl border border-surface-200 dark:border-surface-800">
+      <div className="py-16 px-4 text-center space-y-5 bg-surface-50 dark:bg-surface-950 rounded-2xl border border-surface-200 dark:border-surface-800">
         <span className="text-4xl">⏱</span>
-        <h3 className="text-xl font-bold text-surface-900 dark:text-surface-100">No Active Session Running</h3>
-        <p className="text-xs text-surface-500 dark:text-surface-400 max-w-sm mx-auto">
-          Start a new workout session from your routines or kick off an empty session now.
-        </p>
-        <button
-          onClick={() => handleStartNewSession('Live Workout')}
-          className="px-6 py-3 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-brand-600/20 cursor-pointer"
-        >
-          + Start Empty Session
-        </button>
+        <div className="space-y-1.5">
+          <h3 className="text-xl font-bold text-surface-900 dark:text-surface-100">No Active Session Running</h3>
+          <p className="text-xs text-surface-500 dark:text-surface-400 max-w-sm mx-auto">
+            Start with an empty session, repeat your last workout, or launch one of your saved templates.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => handleStartNewSession('Live Workout')}
+            className="px-5 py-2.5 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-brand-600/20 cursor-pointer"
+          >
+            + Start Empty Session
+          </button>
+          <button
+            type="button"
+            onClick={handleRepeatLastWorkout}
+            disabled={loadingLastWorkout}
+            className="px-5 py-2.5 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-100 border border-surface-300 dark:border-surface-700 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+          >
+            {loadingLastWorkout ? 'Loading...' : '↻ Repeat Last Workout'}
+          </button>
+          {onStartFromTemplate && (
+            <button
+              type="button"
+              onClick={onStartFromTemplate}
+              className="px-5 py-2.5 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-100 border border-surface-300 dark:border-surface-700 rounded-xl text-xs font-bold transition-all cursor-pointer"
+            >
+              📋 Start from Template
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -351,10 +565,15 @@ export const ActiveSessionTab: React.FC<Props> = ({
             onChange={(e) => setActiveSession({ ...activeSession, sessionName: e.target.value })}
             className="text-xl font-bold text-surface-900 dark:text-surface-100 bg-transparent border-b border-transparent hover:border-surface-700 focus:border-brand-500 focus:outline-none"
           />
-          <div className="flex items-center gap-2 mt-1">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <p className="text-sm text-brand-400 font-mono font-bold">
-              Time: {formatTimer(elapsedSeconds)}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+              <p className="text-sm text-brand-500 dark:text-brand-400 font-mono font-bold">
+                Time: {formatTimer(elapsedSeconds)}
+              </p>
+            </div>
+            <p className="text-sm text-emerald-600 dark:text-emerald-400 font-mono font-bold">
+              Volume: {liveTotalVolume.toLocaleString()} kg
             </p>
           </div>
         </div>
@@ -382,14 +601,79 @@ export const ActiveSessionTab: React.FC<Props> = ({
       </div>
 
       {/* Exercises Logger List */}
+      {activeSession.exercises.length === 0 ? (
+        <div className="py-14 px-5 text-center space-y-4 bg-surface-50 dark:bg-surface-950 rounded-2xl border-2 border-dashed border-surface-200 dark:border-surface-800">
+          <div className="space-y-1">
+            <h4 className="text-base font-bold text-surface-900 dark:text-surface-100">
+              Empty Session Ready
+            </h4>
+            <p className="text-xs text-surface-500 dark:text-surface-400 max-w-sm mx-auto">
+              Choose how you&apos;d like to build this workout.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={onOpenExercisePicker}
+              className="px-5 py-2.5 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-brand-600/20 cursor-pointer"
+            >
+              ➕ Add Exercise
+            </button>
+            <button
+              type="button"
+              onClick={handleRepeatLastWorkout}
+              disabled={loadingLastWorkout}
+              className="px-5 py-2.5 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-100 border border-surface-300 dark:border-surface-700 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+            >
+              {loadingLastWorkout ? 'Loading...' : '↻ Repeat Last Workout'}
+            </button>
+            {onStartFromTemplate && (
+              <button
+                type="button"
+                onClick={onStartFromTemplate}
+                className="px-5 py-2.5 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-100 border border-surface-300 dark:border-surface-700 rounded-xl text-xs font-bold transition-all cursor-pointer"
+              >
+                📋 Start from Template
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
       <div className="space-y-5">
-        {activeSession.exercises.map((exItem, exIdx) => (
+        {activeSession.exercises.map((exItem, exIdx) => {
+          const exCardio = getCardioKind(exItem.exerciseName);
+          const exVolume = exCardio
+            ? 0
+            : Math.round(
+                exItem.sets.reduce((sum, s) => {
+                  if (s.completed && s.setType !== 'WARMUP' && s.setType !== 'ASSISTED') {
+                    return sum + (Number(s.weightKg) || 0) * (Number(s.reps) || 0);
+                  }
+                  return sum;
+                }, 0)
+              );
+          const prevPerf = prevPerformanceMap[exItem.exerciseName.trim().toLowerCase()];
+          return (
           <div
             key={exIdx}
             className="bg-surface-50 dark:bg-surface-950 rounded-2xl border border-surface-200 dark:border-surface-800 overflow-hidden shadow-lg"
           >
-            <div className="p-4 bg-white dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 flex justify-between items-center">
-              <h4 className="text-base font-bold text-surface-900 dark:text-surface-100">{exItem.exerciseName}</h4>
+            <div className="p-4 bg-white dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 flex justify-between items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h4 className="text-base font-bold text-surface-900 dark:text-surface-100">{exItem.exerciseName}</h4>
+                  {prevPerf && (
+                    <span className="px-2 py-0.5 rounded-md bg-surface-100 dark:bg-surface-800 text-[10px] font-mono font-semibold text-surface-600 dark:text-surface-300">
+                      Last: {prevPerf}
+                    </span>
+                  )}
+                  {!exCardio && exVolume > 0 && (
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-[10px] font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                      {exVolume.toLocaleString()} kg vol
+                    </span>
+                  )}
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => handleDeleteExercise(exIdx)}
@@ -464,13 +748,15 @@ export const ActiveSessionTab: React.FC<Props> = ({
                             <button
                               type="button"
                               onClick={() => handleUpdateSet(exIdx, setIdx, 'completed', null)}
-                              className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs cursor-pointer ${
+                              aria-label={set.completed ? 'Mark set incomplete' : 'Mark set complete'}
+                              aria-pressed={set.completed}
+                              className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs transition-all cursor-pointer border-2 ${
                                 set.completed
-                                  ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30'
-                                  : 'bg-surface-100 dark:bg-surface-800 text-surface-500'
+                                  ? 'bg-emerald-500 border-emerald-500 text-white shadow-md shadow-emerald-500/30'
+                                  : 'bg-white dark:bg-surface-900 border-surface-300 dark:border-surface-600 hover:border-emerald-500'
                               }`}
                             >
-                              ✓
+                              {set.completed ? '✓' : ''}
                             </button>
                           </div>
                           <div className="flex justify-center">
@@ -543,13 +829,15 @@ export const ActiveSessionTab: React.FC<Props> = ({
                             <button
                               type="button"
                               onClick={() => handleUpdateSet(exIdx, setIdx, 'completed', null)}
-                              className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs cursor-pointer ${
+                              aria-label={set.completed ? 'Mark set incomplete' : 'Mark set complete'}
+                              aria-pressed={set.completed}
+                              className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs transition-all cursor-pointer border-2 ${
                                 set.completed
-                                  ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30'
-                                  : 'bg-surface-100 dark:bg-surface-800 text-surface-500'
+                                  ? 'bg-emerald-500 border-emerald-500 text-white shadow-md shadow-emerald-500/30'
+                                  : 'bg-white dark:bg-surface-900 border-surface-300 dark:border-surface-600 hover:border-emerald-500'
                               }`}
                             >
-                              ✓
+                              {set.completed ? '✓' : ''}
                             </button>
                           </div>
                           <div className="flex justify-center">
@@ -622,13 +910,15 @@ export const ActiveSessionTab: React.FC<Props> = ({
                             <button
                               type="button"
                               onClick={() => handleUpdateSet(exIdx, setIdx, 'completed', null)}
-                              className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs cursor-pointer ${
+                              aria-label={set.completed ? 'Mark set incomplete' : 'Mark set complete'}
+                              aria-pressed={set.completed}
+                              className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs transition-all cursor-pointer border-2 ${
                                 set.completed
-                                  ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30'
-                                  : 'bg-surface-100 dark:bg-surface-800 text-surface-500'
+                                  ? 'bg-emerald-500 border-emerald-500 text-white shadow-md shadow-emerald-500/30'
+                                  : 'bg-white dark:bg-surface-900 border-surface-300 dark:border-surface-600 hover:border-emerald-500'
                               }`}
                             >
-                              ✓
+                              {set.completed ? '✓' : ''}
                             </button>
                           </div>
                           <div className="flex justify-center">
@@ -711,13 +1001,15 @@ export const ActiveSessionTab: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={() => handleUpdateSet(exIdx, setIdx, 'completed', null)}
-                            className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs transition-all cursor-pointer ${
+                            aria-label={set.completed ? 'Mark set incomplete' : 'Mark set complete'}
+                            aria-pressed={set.completed}
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs transition-all cursor-pointer border-2 ${
                               set.completed
-                                ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30'
-                                : 'bg-surface-100 dark:bg-surface-800 text-surface-500 dark:text-surface-400 hover:bg-surface-200 dark:hover:bg-surface-700 hover:text-surface-900 dark:hover:text-surface-100'
+                                ? 'bg-emerald-500 border-emerald-500 text-white shadow-md shadow-emerald-500/30'
+                                : 'bg-white dark:bg-surface-900 border-surface-300 dark:border-surface-600 hover:border-emerald-500'
                             }`}
                           >
-                            ✓
+                            {set.completed ? '✓' : ''}
                           </button>
                         </div>
                         <div className="flex justify-center">
@@ -745,15 +1037,135 @@ export const ActiveSessionTab: React.FC<Props> = ({
               </button>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
+      )}
 
-      <button
-        onClick={onOpenExercisePicker}
-        className="w-full py-3.5 bg-surface-50 dark:bg-surface-950 hover:bg-surface-100 dark:hover:bg-surface-900 text-brand-600 dark:text-brand-400 border border-surface-200 dark:border-surface-800 hover:border-brand-500 rounded-2xl font-bold text-sm transition-all cursor-pointer flex items-center justify-center gap-2 shadow-lg"
-      >
-        <span>➕</span> Add Exercise to Workout
-      </button>
+      {/* Rest Timer Bar */}
+      {restSecondsLeft !== null && (
+        <div className="sticky bottom-3 z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-500/40 bg-white/95 dark:bg-surface-900/95 px-4 py-3 shadow-2xl backdrop-blur-md">
+          <div className="flex items-center gap-3">
+            <span
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-xl text-sm ${
+                restSecondsLeft === 0
+                  ? 'bg-emerald-500 text-white'
+                  : 'bg-brand-600/15 text-brand-600 dark:text-brand-400'
+              }`}
+            >
+              {restSecondsLeft === 0 ? '✓' : '⏱'}
+            </span>
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400">
+                {restSecondsLeft === 0 ? 'Rest Complete!' : 'Rest Timer'}
+              </p>
+              <p className="font-mono text-base font-bold text-surface-900 dark:text-surface-100">
+                {restSecondsLeft === 0 ? 'Ready for next set' : formatTimer(restSecondsLeft)}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[60, 90, 120, 180].map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                onClick={() => {
+                  setRestDuration(sec);
+                  setRestSecondsLeft(sec);
+                }}
+                className={`px-2 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                  restDuration === sec
+                    ? 'bg-brand-600 text-white'
+                    : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300'
+                }`}
+              >
+                {sec}s
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setRestSecondsLeft((prev) => (prev ?? 0) + 30)}
+              className="px-2.5 py-1 rounded-lg bg-surface-100 dark:bg-surface-800 text-[11px] font-bold text-surface-700 dark:text-surface-200 cursor-pointer"
+            >
+              +30s
+            </button>
+            <button
+              type="button"
+              onClick={() => setRestSecondsLeft(null)}
+              className="px-2.5 py-1 rounded-lg bg-red-500/15 text-[11px] font-bold text-red-600 dark:text-red-400 cursor-pointer"
+            >
+              Skip
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeSession.exercises.length > 0 && (
+        <button
+          onClick={onOpenExercisePicker}
+          className="w-full py-3.5 bg-surface-50 dark:bg-surface-950 hover:bg-surface-100 dark:hover:bg-surface-900 text-brand-600 dark:text-brand-400 border border-surface-200 dark:border-surface-800 hover:border-brand-500 rounded-2xl font-bold text-sm transition-all cursor-pointer flex items-center justify-center gap-2 shadow-lg"
+        >
+          <span>➕</span> Add Exercise to Workout
+        </button>
+      )}
+
+      {unfinishedDialogCount !== null && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unfinished-sets-title"
+          onClick={() => setUnfinishedDialogCount(null)}
+        >
+          <div
+            className="bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-md w-full p-6 space-y-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-2">
+              <h3
+                id="unfinished-sets-title"
+                className="text-lg font-bold text-surface-900 dark:text-surface-100"
+              >
+                Unfinished Sets Remaining
+              </h3>
+              <p className="text-sm text-surface-600 dark:text-surface-300">
+                You have{' '}
+                <span className="font-bold text-surface-900 dark:text-surface-100">
+                  {unfinishedDialogCount} unfinished set{unfinishedDialogCount === 1 ? '' : 's'}
+                </span>
+                . Would you like to complete them, discard them, or continue with your workout?
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={handleCompleteUnfinishedAndSave}
+                disabled={finishing}
+                className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+              >
+                Complete Them &amp; Save
+              </button>
+              <button
+                type="button"
+                onClick={handleDiscardUnfinishedAndSave}
+                disabled={finishing}
+                className="w-full py-2.5 px-4 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+              >
+                Discard Unfinished &amp; Save
+              </button>
+              <button
+                type="button"
+                onClick={() => setUnfinishedDialogCount(null)}
+                disabled={finishing}
+                className="w-full py-2.5 px-4 rounded-xl bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-100 text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+              >
+                Continue Workout
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

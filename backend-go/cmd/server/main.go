@@ -44,6 +44,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", healthH.Health)
+	mux.HandleFunc("GET /api/v1/health", healthH.Health)
 	mux.HandleFunc("GET /actuator/health", healthH.Health)
 
 	// Auth & Profile
