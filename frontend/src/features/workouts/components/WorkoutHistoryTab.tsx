@@ -85,6 +85,99 @@ interface ExerciseOption {
   name: string;
 }
 
+const ExerciseComboBox: React.FC<{
+  value: string;
+  onChange: (val: string) => void;
+  options: ExerciseOption[];
+  placeholder?: string;
+  inputClassName?: string;
+}> = ({ value, onChange, options, placeholder = 'Search or type exercise...', inputClassName }) => {
+  const [open, setOpen] = useState(false);
+
+  const filtered = React.useMemo(() => {
+    const q = value.trim().toLowerCase();
+    // If empty or exact match to an option, show all exercises so users can easily switch!
+    if (!q || options.some((o) => o.name.toLowerCase() === q)) {
+      return options;
+    }
+    return options.filter((o) => o.name.toLowerCase().includes(q));
+  }, [value, options]);
+
+  return (
+    <div className="relative w-full">
+      <div className="relative flex items-center">
+        <input
+          type="text"
+          value={value}
+          onFocus={() => setOpen(true)}
+          onBlur={() => {
+            // Delay close so clicking a dropdown item fires before unmount
+            setTimeout(() => setOpen(false), 150);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setOpen(false);
+          }}
+          onChange={(e) => {
+            onChange(e.target.value);
+            setOpen(true);
+          }}
+          placeholder={placeholder}
+          autoComplete="off"
+          className={
+            inputClassName ||
+            'w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg pl-2.5 pr-7 py-1.5 text-xs text-surface-900 dark:text-surface-100 focus:outline-none focus:border-brand-500'
+          }
+        />
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="Toggle exercise list"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            setOpen((prev) => !prev);
+          }}
+          className="absolute right-1.5 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 px-1 cursor-pointer"
+        >
+          ▾
+        </button>
+      </div>
+      {open && (
+        <div
+          role="listbox"
+          className="absolute left-0 right-0 top-full mt-1 z-50 max-h-48 overflow-y-auto rounded-xl border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-900 shadow-xl py-1"
+        >
+          {filtered.length === 0 ? (
+            <div className="px-3 py-2 text-[11px] text-surface-500 dark:text-surface-400">
+              No matches — press + Add Set to use &ldquo;{value.trim()}&rdquo;
+            </div>
+          ) : (
+            filtered.slice(0, 80).map((ex) => (
+              <button
+                key={ex.id}
+                type="button"
+                role="option"
+                aria-selected={value.toLowerCase() === ex.name.toLowerCase()}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  onChange(ex.name);
+                  setOpen(false);
+                }}
+                className={`w-full text-left px-3 py-1.5 text-xs transition-colors cursor-pointer ${
+                  value.toLowerCase() === ex.name.toLowerCase()
+                    ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 font-semibold'
+                    : 'text-surface-800 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800'
+                }`}
+              >
+                {ex.name}
+              </button>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
 const toLocalDateTimeInput = (isoString?: string): string => {
   const date = isoString ? new Date(isoString) : new Date();
   if (Number.isNaN(date.getTime())) return '';
@@ -131,6 +224,8 @@ export const WorkoutHistoryTab: React.FC = () => {
   const [newSetExerciseName, setNewSetExerciseName] = useState<string>('');
   const [newSetWeightKg, setNewSetWeightKg] = useState<string>('50');
   const [newSetReps, setNewSetReps] = useState<string>('10');
+  const [newSetDistanceKm, setNewSetDistanceKm] = useState<string>('');
+  const [newSetDurationMin, setNewSetDurationMin] = useState<string>('');
   const [editError, setEditError] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState<boolean>(false);
   const [deleteSessionId, setDeleteSessionId] = useState<string | null>(null);
@@ -235,9 +330,11 @@ export const WorkoutHistoryTab: React.FC = () => {
     setEditRating(sess.rating ?? 0);
     setEditNotes(sess.notes || '');
     setEditSets(sess.sets ? sess.sets.map((s) => hydrateCardioEditFields({ ...s })) : []);
-    setNewSetExerciseName(exerciseOptions[0]?.name || 'Barbell Bench Press');
+    setNewSetExerciseName('');
     setNewSetWeightKg('50');
     setNewSetReps('10');
+    setNewSetDistanceKm('');
+    setNewSetDurationMin('');
     setEditError(null);
   };
 
@@ -337,16 +434,27 @@ export const WorkoutHistoryTab: React.FC = () => {
       (s) => (s.exercise?.name || '').toLowerCase() === trimmedEx.toLowerCase()
     ).length;
 
+    const cardio = getHistoryCardioKind(trimmedEx);
     const w = Number(newSetWeightKg);
     const r = Number(newSetReps);
+    const distKm = Number(newSetDistanceKm);
+    const durMin = Number(newSetDurationMin);
+    const speedKmh =
+      cardio && distKm > 0 && durMin > 0 ? Number((distKm / (durMin / 60)).toFixed(1)) : '';
 
     const newItem: SessionSetItem = {
       id: `new-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       exercise: matchedOption ? { id: matchedOption.id, name: matchedOption.name } : { name: trimmedEx },
       setNumber: sameExerciseCount + 1,
       setType: 'WORKING',
-      weightKg: Number.isNaN(w) ? 0 : Math.max(0, w),
-      reps: Number.isNaN(r) ? 0 : Math.max(0, Math.round(r)),
+      weightKg: cardio ? 0 : Number.isNaN(w) ? 0 : Math.max(0, w),
+      reps: cardio ? 0 : Number.isNaN(r) ? 0 : Math.max(0, Math.round(r)),
+      durationSeconds: cardio && durMin > 0 ? Math.round(durMin * 60) : undefined,
+      distanceMeters: cardio && distKm > 0 ? Math.round(distKm * 1000 * 100) / 100 : undefined,
+      speedKph: speedKmh !== '' ? speedKmh : undefined,
+      cardioDistanceKm: cardio && distKm > 0 ? distKm : '',
+      cardioDurationMin: cardio && durMin > 0 ? durMin : '',
+      cardioSpeedKmh: speedKmh,
       completed: true,
       isNew: true,
     };
@@ -357,6 +465,8 @@ export const WorkoutHistoryTab: React.FC = () => {
       setEditTotalVolumeKg(recomputed > 0 ? String(recomputed) : '');
       return next;
     });
+    setNewSetDistanceKm('');
+    setNewSetDurationMin('');
   };
 
   const handleRemoveSetInModal = (setItem: SessionSetItem) => {
@@ -814,7 +924,11 @@ export const WorkoutHistoryTab: React.FC = () => {
                   </span>
                 </div>
 
-                {editSets.length > 0 && (
+                {editSets.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-amber-500/40 bg-amber-500/5 px-3 py-2.5 text-xs text-amber-700 dark:text-amber-300">
+                    No sets were stored for this session yet. Select an exercise below and click <strong>+ Add Set</strong>, then <strong>Save Changes</strong>.
+                  </div>
+                ) : (
                   <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
                     <div className="grid grid-cols-12 gap-2 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-surface-400">
                       <div className="col-span-5">Exercise</div>
@@ -834,13 +948,12 @@ export const WorkoutHistoryTab: React.FC = () => {
                         className="grid grid-cols-12 gap-2 items-center bg-surface-50 dark:bg-surface-950 p-2 rounded-xl border border-surface-200 dark:border-surface-800 text-xs"
                       >
                         <div className="col-span-12 sm:col-span-5 space-y-0.5">
-                          <input
-                            type="text"
-                            list="workout-history-exercises"
+                          <ExerciseComboBox
                             value={s.exercise?.name || ''}
-                            onChange={(e) => handleEditSetChange(s.id, 'exerciseName', e.target.value)}
-                            placeholder="Exercise name"
-                            className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-2 py-1 text-xs font-semibold text-surface-900 dark:text-surface-100 focus:outline-none focus:border-brand-500"
+                            onChange={(val) => handleEditSetChange(s.id, 'exerciseName', val)}
+                            options={exerciseOptions}
+                            placeholder="Search or type exercise..."
+                            inputClassName="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg pl-2 pr-6 py-1 text-xs font-semibold text-surface-900 dark:text-surface-100 focus:outline-none focus:border-brand-500"
                           />
                           <div className="flex items-center gap-2 pl-1">
                             <span className="text-[10px] text-surface-500 font-mono">Set {s.setNumber}</span>
@@ -992,14 +1105,16 @@ export const WorkoutHistoryTab: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleEditSetChange(s.id, 'completed', !s.completed)}
-                            className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs transition-all cursor-pointer ${
+                            aria-label={s.completed ? 'Mark set incomplete' : 'Mark set complete'}
+                            aria-pressed={s.completed}
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs transition-all cursor-pointer border-2 ${
                               s.completed
-                                ? 'bg-emerald-500 text-white'
-                                : 'bg-surface-200 dark:bg-surface-800 text-surface-500'
+                                ? 'bg-emerald-500 border-emerald-500 text-white'
+                                : 'bg-white dark:bg-surface-900 border-surface-300 dark:border-surface-600 hover:border-emerald-500'
                             }`}
                             title={s.completed ? 'Completed' : 'Not completed'}
                           >
-                            ✓
+                            {s.completed ? '✓' : ''}
                           </button>
                           <button
                             type="button"
@@ -1017,52 +1132,81 @@ export const WorkoutHistoryTab: React.FC = () => {
                 )}
 
                 {/* Quick Add Set row */}
+                {(() => {
+                  const newCardio = getHistoryCardioKind(newSetExerciseName);
+                  return (
                 <div className="space-y-1.5 bg-surface-100/70 dark:bg-surface-950/70 p-2.5 rounded-xl border border-dashed border-surface-300 dark:border-surface-700 text-xs">
-                  <div className="grid grid-cols-12 gap-2 px-0.5 text-[10px] font-semibold uppercase tracking-wider text-surface-400">
+                  <div className="grid grid-cols-12 gap-2 px-0.5 text-[10px] font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400">
                     <div className="col-span-5">Add Exercise</div>
-                    <div className="col-span-2 text-center">kg</div>
-                    <div className="col-span-2 text-center">Reps</div>
+                    <div className="col-span-2 text-center">{newCardio ? 'km' : 'kg'}</div>
+                    <div className="col-span-2 text-center">{newCardio ? 'min' : 'Reps'}</div>
                     <div className="col-span-3"></div>
                   </div>
                   <div className="grid grid-cols-12 gap-2 items-center">
                     <div className="col-span-5">
-                      <input
-                        type="text"
-                        list="workout-history-exercises"
+                      <ExerciseComboBox
                         value={newSetExerciseName}
-                        onChange={(e) => setNewSetExerciseName(e.target.value)}
-                        placeholder="Exercise name"
-                        className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-2.5 py-1.5 text-xs text-surface-900 dark:text-surface-100 focus:outline-none focus:border-brand-500"
-                      />
-                      <datalist id="workout-history-exercises">
-                        {exerciseOptions.map((ex) => (
-                          <option key={ex.id} value={ex.name} />
-                        ))}
-                      </datalist>
-                    </div>
-                    <div className="col-span-2">
-                      <input
-                        type="number"
-                        step="0.5"
-                        min="0"
-                        value={newSetWeightKg}
-                        onChange={(e) => setNewSetWeightKg(e.target.value)}
-                        placeholder="kg"
-                        className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-2 py-1.5 text-center font-mono text-surface-900 dark:text-surface-100"
-                        title="Weight (kg)"
+                        onChange={setNewSetExerciseName}
+                        options={exerciseOptions}
+                        placeholder="Select or type exercise..."
                       />
                     </div>
-                    <div className="col-span-2">
-                      <input
-                        type="number"
-                        min="0"
-                        value={newSetReps}
-                        onChange={(e) => setNewSetReps(e.target.value)}
-                        placeholder="reps"
-                        className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-2 py-1.5 text-center font-mono text-surface-900 dark:text-surface-100"
-                        title="Reps"
-                      />
-                    </div>
+                    {newCardio ? (
+                      <>
+                        <div className="col-span-2">
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            step="0.01"
+                            min="0"
+                            value={newSetDistanceKm}
+                            onChange={(e) => setNewSetDistanceKm(e.target.value)}
+                            placeholder="km"
+                            className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-2 py-1.5 text-center font-mono text-surface-900 dark:text-surface-100"
+                            title="Distance (km)"
+                          />
+                        </div>
+                        <div className="col-span-2">
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            step="0.01"
+                            min="0"
+                            value={newSetDurationMin}
+                            onChange={(e) => setNewSetDurationMin(e.target.value)}
+                            placeholder="min"
+                            className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-2 py-1.5 text-center font-mono text-surface-900 dark:text-surface-100"
+                            title="Duration (minutes)"
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="col-span-2">
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0"
+                            value={newSetWeightKg}
+                            onChange={(e) => setNewSetWeightKg(e.target.value)}
+                            placeholder="kg"
+                            className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-2 py-1.5 text-center font-mono text-surface-900 dark:text-surface-100"
+                            title="Weight (kg)"
+                          />
+                        </div>
+                        <div className="col-span-2">
+                          <input
+                            type="number"
+                            min="0"
+                            value={newSetReps}
+                            onChange={(e) => setNewSetReps(e.target.value)}
+                            placeholder="reps"
+                            className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-2 py-1.5 text-center font-mono text-surface-900 dark:text-surface-100"
+                            title="Reps"
+                          />
+                        </div>
+                      </>
+                    )}
                     <div className="col-span-3 flex justify-end">
                       <button
                         type="button"
@@ -1074,6 +1218,8 @@ export const WorkoutHistoryTab: React.FC = () => {
                     </div>
                   </div>
                 </div>
+                  );
+                })()}
               </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-surface-200 dark:border-surface-800">

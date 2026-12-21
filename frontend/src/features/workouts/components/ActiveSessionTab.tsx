@@ -425,13 +425,24 @@ export const ActiveSessionTab: React.FC<Props> = ({
         });
       });
 
+      const totalCardioMinutes = sessionToSave.exercises.reduce((sum, ex) => {
+        if (!getCardioKind(ex.exerciseName)) return sum;
+        return (
+          sum +
+          ex.sets.reduce(
+            (sSum, s) => sSum + (s.durationMinutes !== undefined && s.durationMinutes !== '' ? Number(s.durationMinutes) || 0 : 0),
+            0
+          )
+        );
+      }, 0);
+
       const payload = {
         planId: sessionToSave.planId || null,
         idempotencyKey,
         sessionName: sessionToSave.sessionName,
         startedAt: sessionToSave.startedAt,
         completedAt: new Date().toISOString(),
-        durationMinutes: Math.max(1, Math.ceil(elapsedSeconds / 60)),
+        durationMinutes: Math.max(1, Math.ceil(elapsedSeconds / 60), Math.round(totalCardioMinutes)),
         totalVolumeKg: Math.round(totalVolumeKg),
         notes: `Completed workout session with ${sessionToSave.exercises.length} ${sessionToSave.exercises.length === 1 ? 'exercise' : 'exercises'}.`,
         sets: setsPayload,

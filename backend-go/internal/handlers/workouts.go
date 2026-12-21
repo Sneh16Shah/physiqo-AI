@@ -1465,6 +1465,151 @@ func (h *WorkoutHandler) GetWorkoutAnalytics(w http.ResponseWriter, r *http.Requ
 	})
 }
 
+type exerciseRefPayload struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type sessionSetPayload struct {
+	ID              *string             `json:"id"`
+	Exercise        *exerciseRefPayload `json:"exercise"`
+	SetNumber       int                 `json:"setNumber"`
+	SetType         string              `json:"setType"`
+	WeightKg        *float64            `json:"weightKg"`
+	Reps            *int                `json:"reps"`
+	RPE             *float64            `json:"rpe"`
+	DurationSeconds *int                `json:"durationSeconds"`
+	DistanceMeters  *float64            `json:"distanceMeters"`
+	SpeedKph        *float64            `json:"speedKph"`
+	InclinePercent  *float64            `json:"inclinePercent"`
+	Notes           *string             `json:"notes"`
+	Completed       *bool               `json:"completed"`
+}
+
+func validateSessionSet(s sessionSetPayload) string {
+	if s.WeightKg != nil && *s.WeightKg < 0 {
+		return "Set weight must be 0 or greater"
+	}
+	if s.Reps != nil && *s.Reps < 0 {
+		return "Set reps must be 0 or greater"
+	}
+	if s.RPE != nil && *s.RPE < 0 {
+		return "Set RPE must be 0 or greater"
+	}
+	if s.DurationSeconds != nil && *s.DurationSeconds < 0 {
+		return "Set duration must be 0 or greater"
+	}
+	if s.DistanceMeters != nil && *s.DistanceMeters < 0 {
+		return "Set distance must be 0 or greater"
+	}
+	if s.SpeedKph != nil && *s.SpeedKph < 0 {
+		return "Set speed must be 0 or greater"
+	}
+	if s.InclinePercent != nil && *s.InclinePercent < 0 {
+		return "Set incline must be 0 or greater"
+	}
+	if s.Exercise == nil || (strings.TrimSpace(s.Exercise.ID) == "" && strings.TrimSpace(s.Exercise.Name) == "") {
+		return "Each set must include an exercise id or name"
+	}
+	return ""
+}
+
+func normalizeIdempotencyKey(raw string) *string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	if len(trimmed) > 128 {
+		trimmed = trimmed[:128]
+	}
+	return &trimmed
+}
+
+func (h *WorkoutHandler) resolveExerciseIDTx(ctx context.Context, tx pgx.Tx, uid uuid.UUID, exObj *exerciseRefPayload) (uuid.UUID, string, error) {
+	if exObj != nil && strings.TrimSpace(exObj.ID) != "" {
+		if id, err := uuid.Parse(strings.TrimSpace(exObj.ID)); err == nil {
+			var name string
+			err := tx.QueryRow(ctx,
+				`SELECT name FROM exercises WHERE id=$1 AND (is_custom = false OR created_by = $2)`,
+				id, uid,
+			).Scan(&name)
+			if err == nil {
+				return id, name, nil
+			}
+			return uuid.Nil, "", errors.New("exercise not found")
+		}
+	}
+	name := ""
+	if exObj != nil {
+		name = strings.TrimSpace(exObj.Name)
+	}
+	if name == "" {
+		return uuid.Nil, "", errors.New("exercise id or name is required")
+	}
+	var id uuid.UUID
+	var foundName string
+	err := tx.QueryRow(ctx,
+		`SELECT id, name FROM exercises
+		 WHERE LOWER(name) = LOWER($1) AND (is_custom = false OR created_by = $2)
+		 ORDER BY is_custom ASC LIMIT 1`,
+		name, uid,
+	).Scan(&id, &foundName)
+	if err == nil {
+		return id, foundName, nil
+	}
+	id = uuid.New()
+	_, err = tx.Exec(ctx,
+		`INSERT INTO exercises (id, name, category, is_custom, created_by, created_at, updated_at)
+		 VALUES ($1, $2, 'COMPOUND', true, $3, NOW(), NOW())`,
+		id, name, uid,
+	)
+	return id, name, err
+}
+
+func (h *WorkoutHandler) loadSessionByID(ctx context.Context, uid, sessionID uuid.UUID) (map[string]any, error) {
+	var id uuid.UUID
+	var planID, dayID *uuid.UUID
+	var name, notes *string
+	var startedAt time.Time
+	var completedAt *time.Time
+	var duration, rating *int
+	var volume *float64
+	err := h.Store.PG.QueryRow(ctx,
+		`SELECT id, plan_id, day_id, session_name, started_at, completed_at, duration_minutes, total_volume_kg, rating, notes
+		 FROM workout_sessions WHERE id=$1 AND user_id=$2`,
+		sessionID, uid,
+	).Scan(&id, &planID, &dayID, &name, &startedAt, &completedAt, &duration, &volume, &rating, &notes)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"id":              id,
+		"planId":          planID,
+		"dayId":           dayID,
+		"sessionName":     name,
+		"name":            name,
+		"startedAt":       startedAt,
+		"completedAt":     completedAt,
+		"durationMinutes": duration,
+		"totalVolumeKg":   volume,
+		"rating":          rating,
+		"notes":           notes,
+		"sets":            h.loadSessionSets(ctx, id),
+	}, nil
+}
+
+func (h *WorkoutHandler) findSessionByIdempotencyKey(ctx context.Context, uid uuid.UUID, key string) (map[string]any, error) {
+	var sessionID uuid.UUID
+	err := h.Store.PG.QueryRow(ctx,
+		`SELECT id FROM workout_sessions WHERE user_id=$1 AND idempotency_key=$2`,
+		uid, key,
+	).Scan(&sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return h.loadSessionByID(ctx, uid, sessionID)
+}
+
 func (h *WorkoutHandler) CreateSession(w http.ResponseWriter, r *http.Request) {
 	uid, ok := middleware.UserIDFromContext(r.Context())
 	if !ok {
@@ -1472,66 +1617,143 @@ func (h *WorkoutHandler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		PlanID          *string  `json:"planId"`
-		DayID           *string  `json:"dayId"`
-		SessionName     *string  `json:"sessionName"`
-		StartedAt       *string  `json:"startedAt"`
-		CompletedAt     *string  `json:"completedAt"`
-		DurationMinutes *int     `json:"durationMinutes"`
-		TotalVolumeKg   *float64 `json:"totalVolumeKg"`
-		Rating          *int     `json:"rating"`
-		Notes           *string  `json:"notes"`
+		PlanID          *string             `json:"planId"`
+		DayID           *string             `json:"dayId"`
+		SessionName     *string             `json:"sessionName"`
+		StartedAt       *string             `json:"startedAt"`
+		CompletedAt     *string             `json:"completedAt"`
+		DurationMinutes *int                `json:"durationMinutes"`
+		TotalVolumeKg   *float64            `json:"totalVolumeKg"`
+		Rating          OptionalField[int]  `json:"rating"`
+		Notes           *string             `json:"notes"`
+		IdempotencyKey  *string             `json:"idempotencyKey"`
+		Sets            []sessionSetPayload `json:"sets"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid session payload")
 		return
 	}
+
+	// Validate rating & every set before opening a write transaction.
+	_, ratingVal, validRating := resolveSessionRating(body.Rating)
+	if !validRating {
+		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Rating must be between 1 and 5, 0, or null")
+		return
+	}
+	for _, s := range body.Sets {
+		if msg := validateSessionSet(s); msg != "" {
+			middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", msg)
+			return
+		}
+	}
+
+	rawKey := r.Header.Get("Idempotency-Key")
+	if strings.TrimSpace(rawKey) == "" && body.IdempotencyKey != nil {
+		rawKey = *body.IdempotencyKey
+	}
+	idemKey := normalizeIdempotencyKey(rawKey)
+	if idemKey != nil {
+		if existing, err := h.findSessionByIdempotencyKey(r.Context(), uid, *idemKey); err == nil {
+			middleware.WriteJSON(w, http.StatusOK, existing)
+			return
+		}
+	}
+
 	var planUUID, dayUUID *uuid.UUID
-	if body.PlanID != nil && *body.PlanID != "" {
-		if parsed, err := uuid.Parse(*body.PlanID); err == nil {
+	if body.PlanID != nil && strings.TrimSpace(*body.PlanID) != "" {
+		if parsed, err := uuid.Parse(strings.TrimSpace(*body.PlanID)); err == nil {
 			planUUID = &parsed
 		}
 	}
-	if body.DayID != nil && *body.DayID != "" {
-		if parsed, err := uuid.Parse(*body.DayID); err == nil {
+	if body.DayID != nil && strings.TrimSpace(*body.DayID) != "" {
+		if parsed, err := uuid.Parse(strings.TrimSpace(*body.DayID)); err == nil {
 			dayUUID = &parsed
 		}
 	}
 	startedAt := time.Now().UTC()
-	if body.StartedAt != nil && *body.StartedAt != "" {
-		if parsed, err := time.Parse(time.RFC3339, *body.StartedAt); err == nil {
-			startedAt = parsed
+	if body.StartedAt != nil && strings.TrimSpace(*body.StartedAt) != "" {
+		if parsed, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(*body.StartedAt)); err == nil {
+			startedAt = parsed.UTC()
 		}
 	}
 	var completedAt *time.Time
-	if body.CompletedAt != nil && *body.CompletedAt != "" {
-		if parsed, err := time.Parse(time.RFC3339, *body.CompletedAt); err == nil {
-			completedAt = &parsed
+	if body.CompletedAt != nil && strings.TrimSpace(*body.CompletedAt) != "" {
+		if parsed, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(*body.CompletedAt)); err == nil {
+			u := parsed.UTC()
+			completedAt = &u
 		}
 	}
+
+	var volVal *float64
+	if body.TotalVolumeKg != nil && *body.TotalVolumeKg >= 0 {
+		volVal = body.TotalVolumeKg
+	}
+
+	tx, err := h.Store.PG.Begin(r.Context())
+	if err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not start transaction")
+		return
+	}
+	defer tx.Rollback(r.Context())
+
 	id := uuid.New()
-	_, err := h.Store.PG.Exec(r.Context(),
-		`INSERT INTO workout_sessions (id, user_id, plan_id, day_id, session_name, started_at, completed_at, duration_minutes, total_volume_kg, rating, notes, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW(), NOW())`,
-		id, uid, planUUID, dayUUID, body.SessionName, startedAt, completedAt, body.DurationMinutes, body.TotalVolumeKg, body.Rating, body.Notes,
+	_, err = tx.Exec(r.Context(),
+		`INSERT INTO workout_sessions (id, user_id, plan_id, day_id, session_name, started_at, completed_at, duration_minutes, total_volume_kg, rating, notes, idempotency_key, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW(), NOW())`,
+		id, uid, planUUID, dayUUID, body.SessionName, startedAt, completedAt, body.DurationMinutes, volVal, ratingVal, body.Notes, idemKey,
 	)
 	if err != nil {
+		if idemKey != nil && strings.Contains(err.Error(), "23505") {
+			_ = tx.Rollback(r.Context())
+			if existing, lookupErr := h.findSessionByIdempotencyKey(r.Context(), uid, *idemKey); lookupErr == nil {
+				middleware.WriteJSON(w, http.StatusOK, existing)
+				return
+			}
+		}
 		middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create workout session")
 		return
 	}
-	middleware.WriteJSON(w, http.StatusCreated, map[string]any{
-		"id":              id,
-		"planId":          planUUID,
-		"dayId":           dayUUID,
-		"sessionName":     body.SessionName,
-		"startedAt":       startedAt,
-		"completedAt":     completedAt,
-		"durationMinutes": body.DurationMinutes,
-		"totalVolumeKg":   body.TotalVolumeKg,
-		"rating":          body.Rating,
-		"notes":           body.Notes,
-		"sets":            []map[string]any{},
-	})
+
+	for idx, s := range body.Sets {
+		exID, _, err := h.resolveExerciseIDTx(r.Context(), tx, uid, s.Exercise)
+		if err != nil {
+			middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Could not resolve exercise for set")
+			return
+		}
+		setType := strings.ToUpper(strings.TrimSpace(s.SetType))
+		if setType == "" {
+			setType = "WORKING"
+		}
+		completed := true
+		if s.Completed != nil {
+			completed = *s.Completed
+		}
+		setNum := s.SetNumber
+		if setNum <= 0 {
+			setNum = idx + 1
+		}
+		_, err = tx.Exec(r.Context(),
+			`INSERT INTO exercise_sets (id, session_id, exercise_id, set_number, set_type, weight_kg, reps, rpe, duration_seconds, distance_meters, speed_kph, incline_percent, notes, completed, created_at, updated_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW(), NOW())`,
+			uuid.New(), id, exID, setNum, setType, s.WeightKg, s.Reps, s.RPE, s.DurationSeconds, s.DistanceMeters, s.SpeedKph, s.InclinePercent, s.Notes, completed,
+		)
+		if err != nil {
+			middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not save workout sets")
+			return
+		}
+	}
+
+	if err := tx.Commit(r.Context()); err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not commit workout session")
+		return
+	}
+
+	created, err := h.loadSessionByID(r.Context(), uid, id)
+	if err != nil {
+		middleware.WriteJSON(w, http.StatusCreated, map[string]any{"id": id})
+		return
+	}
+	middleware.WriteJSON(w, http.StatusCreated, created)
 }
 
 func (h *WorkoutHandler) UpdateSession(w http.ResponseWriter, r *http.Request) {
@@ -1553,20 +1775,23 @@ func (h *WorkoutHandler) UpdateSession(w http.ResponseWriter, r *http.Request) {
 		TotalVolumeKg   OptionalField[float64] `json:"totalVolumeKg"`
 		Rating          OptionalField[int]     `json:"rating"`
 		Notes           *string                `json:"notes"`
+		Sets            *[]sessionSetPayload   `json:"sets"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid session payload")
 		return
 	}
 	var startedAt, completedAt *time.Time
-	if body.StartedAt != nil && *body.StartedAt != "" {
-		if parsed, err := time.Parse(time.RFC3339, *body.StartedAt); err == nil {
-			startedAt = &parsed
+	if body.StartedAt != nil && strings.TrimSpace(*body.StartedAt) != "" {
+		if parsed, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(*body.StartedAt)); err == nil {
+			u := parsed.UTC()
+			startedAt = &u
 		}
 	}
-	if body.CompletedAt != nil && *body.CompletedAt != "" {
-		if parsed, err := time.Parse(time.RFC3339, *body.CompletedAt); err == nil {
-			completedAt = &parsed
+	if body.CompletedAt != nil && strings.TrimSpace(*body.CompletedAt) != "" {
+		if parsed, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(*body.CompletedAt)); err == nil {
+			u := parsed.UTC()
+			completedAt = &u
 		}
 	}
 	updateVolume, vol := resolveSessionVolume(body.TotalVolumeKg)
@@ -1575,13 +1800,28 @@ func (h *WorkoutHandler) UpdateSession(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Rating must be between 1 and 5, 0, or null")
 		return
 	}
+	if body.Sets != nil {
+		for _, s := range *body.Sets {
+			if msg := validateSessionSet(s); msg != "" {
+				middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", msg)
+				return
+			}
+		}
+	}
+
+	tx, err := h.Store.PG.Begin(r.Context())
+	if err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not start transaction")
+		return
+	}
+	defer tx.Rollback(r.Context())
 
 	var savedName, savedNotes *string
 	var savedStartedAt time.Time
 	var savedCompletedAt *time.Time
 	var savedDuration, savedRating *int
 	var savedVolume *float64
-	err = h.Store.PG.QueryRow(r.Context(),
+	err = tx.QueryRow(r.Context(),
 		`UPDATE workout_sessions
 		 SET session_name = COALESCE($1, session_name),
 		     started_at = COALESCE($2, started_at),
@@ -1602,6 +1842,97 @@ func (h *WorkoutHandler) UpdateSession(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, http.StatusNotFound, "NOT_FOUND", "Workout session not found")
 		return
 	}
+
+	if body.Sets != nil {
+		// Load existing set IDs belonging to this session to prevent IDOR / cross-session writes.
+		existingIDs := make(map[uuid.UUID]struct{})
+		exRows, err := tx.Query(r.Context(), `SELECT id FROM exercise_sets WHERE session_id=$1`, sessionID)
+		if err != nil {
+			middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to load existing sets")
+			return
+		}
+		for exRows.Next() {
+			var sid uuid.UUID
+			if err := exRows.Scan(&sid); err == nil {
+				existingIDs[sid] = struct{}{}
+			}
+		}
+		exRows.Close()
+
+		retained := make(map[uuid.UUID]struct{})
+		for idx, s := range *body.Sets {
+			exID, _, err := h.resolveExerciseIDTx(r.Context(), tx, uid, s.Exercise)
+			if err != nil {
+				middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Could not resolve exercise for set")
+				return
+			}
+			setType := strings.ToUpper(strings.TrimSpace(s.SetType))
+			if setType == "" {
+				setType = "WORKING"
+			}
+			completed := true
+			if s.Completed != nil {
+				completed = *s.Completed
+			}
+			setNum := s.SetNumber
+			if setNum <= 0 {
+				setNum = idx + 1
+			}
+
+			if s.ID != nil && strings.TrimSpace(*s.ID) != "" {
+				parsedSetID, err := uuid.Parse(strings.TrimSpace(*s.ID))
+				if err != nil {
+					middleware.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid set id")
+					return
+				}
+				if _, ok := existingIDs[parsedSetID]; !ok {
+					middleware.WriteError(w, http.StatusNotFound, "NOT_FOUND", "Set not found in session")
+					return
+				}
+				_, err = tx.Exec(r.Context(),
+					`UPDATE exercise_sets
+					 SET exercise_id=$1, set_number=$2, set_type=$3, weight_kg=$4, reps=$5, rpe=$6,
+					     duration_seconds=$7, distance_meters=$8, speed_kph=$9, incline_percent=$10,
+					     notes=$11, completed=$12, updated_at=NOW()
+					 WHERE id=$13 AND session_id=$14`,
+					exID, setNum, setType, s.WeightKg, s.Reps, s.RPE,
+					s.DurationSeconds, s.DistanceMeters, s.SpeedKph, s.InclinePercent,
+					s.Notes, completed, parsedSetID, sessionID,
+				)
+				if err != nil {
+					middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to update workout set")
+					return
+				}
+				retained[parsedSetID] = struct{}{}
+			} else {
+				_, err = tx.Exec(r.Context(),
+					`INSERT INTO exercise_sets (id, session_id, exercise_id, set_number, set_type, weight_kg, reps, rpe, duration_seconds, distance_meters, speed_kph, incline_percent, notes, completed, created_at, updated_at)
+					 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW(), NOW())`,
+					uuid.New(), sessionID, exID, setNum, setType, s.WeightKg, s.Reps, s.RPE, s.DurationSeconds, s.DistanceMeters, s.SpeedKph, s.InclinePercent, s.Notes, completed,
+				)
+				if err != nil {
+					middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to insert workout set")
+					return
+				}
+			}
+		}
+
+		// Delete any sets omitted from the updated list
+		for oldID := range existingIDs {
+			if _, keep := retained[oldID]; !keep {
+				if _, err := tx.Exec(r.Context(), `DELETE FROM exercise_sets WHERE id=$1 AND session_id=$2`, oldID, sessionID); err != nil {
+					middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to remove deleted workout set")
+					return
+				}
+			}
+		}
+	}
+
+	if err := tx.Commit(r.Context()); err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not commit session update")
+		return
+	}
+
 	middleware.WriteJSON(w, http.StatusOK, map[string]any{
 		"id":              sessionID,
 		"sessionName":     savedName,

@@ -194,3 +194,39 @@ func TestGroupSetsBySessionPreservesStructuredCardioFields(t *testing.T) {
 		t.Fatalf("expected user-written note to be preserved, got %v", first["notes"])
 	}
 }
+
+func TestValidateSessionSetAndIdempotencyKey(t *testing.T) {
+	dist := 4000.0
+	dur := 1703
+	speed := 8.5
+	valid := sessionSetPayload{
+		Exercise:        &exerciseRefPayload{Name: "Running"},
+		SetNumber:       1,
+		SetType:         "WORKING",
+		DistanceMeters:  &dist,
+		DurationSeconds: &dur,
+		SpeedKph:        &speed,
+	}
+	if msg := validateSessionSet(valid); msg != "" {
+		t.Fatalf("expected valid running set, got error: %s", msg)
+	}
+
+	negDist := -10.0
+	badDist := valid
+	badDist.DistanceMeters = &negDist
+	if msg := validateSessionSet(badDist); msg == "" {
+		t.Fatalf("expected validation error for negative distance")
+	}
+
+	noEx := sessionSetPayload{SetNumber: 1}
+	if msg := validateSessionSet(noEx); msg == "" {
+		t.Fatalf("expected validation error for missing exercise")
+	}
+
+	if normalizeIdempotencyKey("   ") != nil {
+		t.Fatalf("expected nil for blank idempotency key")
+	}
+	if k := normalizeIdempotencyKey("  abc-123  "); k == nil || *k != "abc-123" {
+		t.Fatalf("expected trimmed key abc-123, got %v", k)
+	}
+}
