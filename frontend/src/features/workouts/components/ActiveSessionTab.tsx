@@ -89,6 +89,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
   const [restSecondsLeft, setRestSecondsLeft] = useState<number | null>(null);
   const [restDuration, setRestDuration] = useState<number>(90);
   const [restExerciseIdx, setRestExerciseIdx] = useState<number | null>(null);
+  const [restEndAtMs, setRestEndAtMs] = useState<number | null>(null);
 
   // Timer tick
   useEffect(() => {
@@ -105,20 +106,74 @@ export const ActiveSessionTab: React.FC<Props> = ({
 
     updateTimer();
     const interval = setInterval(updateTimer, 1000);
-    return () => clearInterval(interval);
+    const onVisibility = () => updateTimer();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onVisibility);
+    };
   }, [activeSession]);
 
-  // Rest timer countdown
+  // Restore rest timer across mobile tab reloads
   useEffect(() => {
-    if (restSecondsLeft === null || restSecondsLeft <= 0) return;
-    const interval = setInterval(() => {
-      setRestSecondsLeft((prev) => {
-        if (prev === null) return null;
-        return prev <= 1 ? 0 : prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [restSecondsLeft]);
+    try {
+      const raw = localStorage.getItem('physiqlab_rest_timer_v1');
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.endAtMs === 'number' && typeof parsed.exerciseIdx === 'number') {
+        const remaining = Math.ceil((parsed.endAtMs - Date.now()) / 1000);
+        if (remaining > -60) {
+          setRestEndAtMs(parsed.endAtMs);
+          setRestExerciseIdx(parsed.exerciseIdx);
+          setRestSecondsLeft(remaining > 0 ? remaining : 0);
+          if (typeof parsed.duration === 'number') setRestDuration(parsed.duration);
+        } else {
+          localStorage.removeItem('physiqlab_rest_timer_v1');
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  // Persist rest timer state so sleeping/reloading mobile browser stays accurate
+  useEffect(() => {
+    try {
+      if (restEndAtMs !== null && restExerciseIdx !== null) {
+        localStorage.setItem(
+          'physiqlab_rest_timer_v1',
+          JSON.stringify({ endAtMs: restEndAtMs, exerciseIdx: restExerciseIdx, duration: restDuration })
+        );
+      } else {
+        localStorage.removeItem('physiqlab_rest_timer_v1');
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [restEndAtMs, restExerciseIdx, restDuration]);
+
+  // Wall-clock rest timer countdown (immune to mobile background throttling)
+  useEffect(() => {
+    if (restEndAtMs === null) {
+      setRestSecondsLeft(null);
+      return;
+    }
+    const syncRemaining = () => {
+      const remaining = Math.ceil((restEndAtMs - Date.now()) / 1000);
+      setRestSecondsLeft(remaining > 0 ? remaining : 0);
+    };
+    syncRemaining();
+    const interval = setInterval(syncRemaining, 500);
+    document.addEventListener('visibilitychange', syncRemaining);
+    window.addEventListener('focus', syncRemaining);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', syncRemaining);
+      window.removeEventListener('focus', syncRemaining);
+    };
+  }, [restEndAtMs]);
 
   // Fetch previous workout weights & reps for each exercise
   useEffect(() => {
@@ -302,6 +357,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
       targetSet.completed = willComplete;
       if (willComplete) {
         setRestExerciseIdx(exerciseIdx);
+        setRestEndAtMs(Date.now() + restDuration * 1000);
         setRestSecondsLeft(restDuration);
       }
     } else if (field === 'setType') {
@@ -361,6 +417,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
     if (restExerciseIdx !== null) {
       if (restExerciseIdx === exerciseIdx) {
         setRestExerciseIdx(null);
+        setRestEndAtMs(null);
         setRestSecondsLeft(null);
       } else if (restExerciseIdx > exerciseIdx) {
         setRestExerciseIdx(restExerciseIdx - 1);
@@ -738,8 +795,15 @@ export const ActiveSessionTab: React.FC<Props> = ({
                         key={sec}
                         type="button"
                         onClick={() => {
+                          const now = Date.now();
+                          const nextEnd =
+                            restEndAtMs !== null && restEndAtMs > now
+                              ? Math.max(now, restEndAtMs + (sec - restDuration) * 1000)
+                              : now + sec * 1000;
                           setRestDuration(sec);
-                          setRestSecondsLeft(sec);
+                          setRestEndAtMs(nextEnd);
+                          const nextLeft = Math.ceil((nextEnd - now) / 1000);
+                          setRestSecondsLeft(nextLeft > 0 ? nextLeft : 0);
                         }}
                         className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer ${
                           restDuration === sec
@@ -752,7 +816,12 @@ export const ActiveSessionTab: React.FC<Props> = ({
                     ))}
                     <button
                       type="button"
-                      onClick={() => setRestSecondsLeft((prev) => (prev ?? 0) + 30)}
+                      onClick={() => {
+                        const base = Math.max(Date.now(), restEndAtMs ?? Date.now());
+                        const nextEnd = base + 30000;
+                        setRestEndAtMs(nextEnd);
+                        setRestSecondsLeft(Math.ceil((nextEnd - Date.now()) / 1000));
+                      }}
                       className="px-2 py-0.5 rounded-md bg-surface-100 dark:bg-surface-800 text-[10px] font-bold text-surface-700 dark:text-surface-200 cursor-pointer"
                     >
                       +30s
@@ -760,6 +829,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        setRestEndAtMs(null);
                         setRestSecondsLeft(null);
                         setRestExerciseIdx(null);
                       }}
