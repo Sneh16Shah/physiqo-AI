@@ -119,6 +119,52 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
   const [savingCustomEx, setSavingCustomEx] = useState<boolean>(false);
   const [customExError, setCustomExError] = useState<string | null>(null);
 
+  const [multiSelectDayIdx, setMultiSelectDayIdx] = useState<number | null>(null);
+  const [multiSelectSearch, setMultiSelectSearch] = useState<string>('');
+  const [multiSelectIds, setMultiSelectIds] = useState<string[]>([]);
+
+  const copyExercisesFromDay = (targetDayIdx: number, sourceDayIdx: number) => {
+    const source = draftDays[sourceDayIdx];
+    if (!source || sourceDayIdx === targetDayIdx) return;
+    const cloned = source.exercises.map((ex) => ({ ...ex }));
+    setDraftDays((prev) =>
+      prev.map((d, idx) => (idx === targetDayIdx ? { ...d, exercises: cloned } : d))
+    );
+    toast.success(
+      `Copied ${cloned.length} exercise${cloned.length === 1 ? '' : 's'} from ${source.name || `Day ${sourceDayIdx + 1}`}.`,
+      'Day Copied'
+    );
+  };
+
+  const toggleMultiSelectExercise = (id: string) => {
+    setMultiSelectIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const addSelectedExercisesToDay = (targetDayIdx: number) => {
+    if (multiSelectIds.length === 0) return;
+    const chosen = multiSelectIds
+      .map((id) => libraryExercises.find((l) => l.id === id))
+      .filter((l): l is LibraryExercise => Boolean(l))
+      .map((lib) => ({
+        exerciseId: lib.id,
+        exerciseName: lib.name,
+        targetSets: 3,
+        targetReps: '8-12',
+      }));
+    if (chosen.length === 0) return;
+
+    setDraftDays((prev) =>
+      prev.map((d, idx) =>
+        idx === targetDayIdx ? { ...d, exercises: [...d.exercises, ...chosen] } : d
+      )
+    );
+    setMultiSelectIds([]);
+    setMultiSelectSearch('');
+    setMultiSelectDayIdx(null);
+  };
+
   const handleCreateCustomExercise = async () => {
     const trimmed = customExName.trim();
     if (!trimmed || customExDayIdx === null) return;
@@ -686,6 +732,27 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
                           </option>
                         ))}
                       </select>
+                      {draftDays.some((other, idx) => idx !== dayIdx && other.exercises.length > 0) && (
+                        <select
+                          value=""
+                          onChange={(e) => {
+                            if (e.target.value !== '') {
+                              copyExercisesFromDay(dayIdx, Number(e.target.value));
+                            }
+                          }}
+                          className="bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-700 dark:text-surface-300 text-xs font-medium rounded-lg px-2 py-1.5 focus:outline-none focus:border-brand-500 cursor-pointer"
+                          title="Copy all exercises from another day"
+                        >
+                          <option value="">Same as...</option>
+                          {draftDays.map((other, idx) =>
+                            idx !== dayIdx && other.exercises.length > 0 ? (
+                              <option key={idx} value={idx}>
+                                {other.name || `Day ${idx + 1}`} ({other.exercises.length})
+                              </option>
+                            ) : null
+                          )}
+                        </select>
+                      )}
                       <button
                         type="button"
                         onClick={() => addExerciseToDraftDay(dayIdx)}
@@ -696,6 +763,24 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
                       <button
                         type="button"
                         onClick={() => {
+                          setCustomExDayIdx(null);
+                          setMultiSelectSearch('');
+                          setMultiSelectIds([]);
+                          setMultiSelectDayIdx((prev) => (prev === dayIdx ? null : dayIdx));
+                        }}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                          multiSelectDayIdx === dayIdx
+                            ? 'bg-brand-600 text-white border-brand-600'
+                            : 'bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-200 border-surface-200 dark:border-surface-700'
+                        }`}
+                        title="Select and add multiple exercises at once"
+                      >
+                        + Multi
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMultiSelectDayIdx(null);
                           setCustomExError(null);
                           setCustomExName('');
                           setCustomExDayIdx((prev) => (prev === dayIdx ? null : dayIdx));
@@ -716,6 +801,93 @@ export const WorkoutPlansTab: React.FC<Props> = ({ onStartPlanSession }) => {
                         </button>
                       )}
                     </div>
+
+                    {multiSelectDayIdx === dayIdx && (() => {
+                      const q = multiSelectSearch.trim().toLowerCase();
+                      const filtered = libraryExercises.filter((lib) =>
+                        q ? lib.name.toLowerCase().includes(q) || (lib.equipment || '').toLowerCase().includes(q) : true
+                      );
+                      const existingIds = new Set(day.exercises.map((e) => e.exerciseId));
+                      return (
+                        <div className="rounded-lg border border-brand-500/30 bg-brand-500/5 p-2.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-brand-700 dark:text-brand-400">
+                              Multi-Select Exercises ({multiSelectIds.length} selected)
+                            </span>
+                            <div className="flex items-center gap-2">
+                              {multiSelectIds.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setMultiSelectIds([])}
+                                  className="text-[11px] text-surface-500 hover:text-surface-800 dark:hover:text-surface-200 cursor-pointer"
+                                >
+                                  Clear
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMultiSelectDayIdx(null);
+                                  setMultiSelectIds([]);
+                                }}
+                                className="text-[11px] text-surface-500 hover:text-surface-800 dark:hover:text-surface-200 cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                          <input
+                            type="text"
+                            value={multiSelectSearch}
+                            onChange={(e) => setMultiSelectSearch(e.target.value)}
+                            placeholder="Search exercises..."
+                            className="w-full bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-brand-500"
+                          />
+                          <div className="max-h-44 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 pr-1">
+                            {filtered.map((lib) => {
+                              const checked = multiSelectIds.includes(lib.id);
+                              const alreadyAdded = existingIds.has(lib.id);
+                              return (
+                                <label
+                                  key={lib.id}
+                                  className={`flex items-center gap-2 px-2 py-1.5 rounded-lg border text-xs cursor-pointer transition-colors ${
+                                    checked
+                                      ? 'border-brand-500 bg-brand-500/15 text-surface-900 dark:text-surface-100'
+                                      : 'border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-900 text-surface-700 dark:text-surface-300 hover:border-brand-400'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => toggleMultiSelectExercise(lib.id)}
+                                    className="rounded border-surface-400 text-brand-600 focus:ring-brand-500"
+                                  />
+                                  <span className="truncate flex-1">{lib.name}</span>
+                                  {alreadyAdded && (
+                                    <span className="text-[9px] font-semibold text-surface-400 shrink-0">Added</span>
+                                  )}
+                                </label>
+                              );
+                            })}
+                            {filtered.length === 0 && (
+                              <p className="col-span-2 text-center text-[11px] text-surface-500 py-3">
+                                No matching exercises found.
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              disabled={multiSelectIds.length === 0}
+                              onClick={() => addSelectedExercisesToDay(dayIdx)}
+                              className="px-3 py-1 rounded-lg bg-brand-600 hover:bg-brand-500 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                            >
+                              Add Selected ({multiSelectIds.length})
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {customExDayIdx === dayIdx && (
                       <div className="rounded-lg border border-brand-500/30 bg-brand-500/5 p-2.5 space-y-2">

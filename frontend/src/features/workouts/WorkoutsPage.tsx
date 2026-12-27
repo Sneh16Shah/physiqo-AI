@@ -143,7 +143,7 @@ const WorkoutsPage: React.FC = () => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
+    <div className="max-w-7xl mx-auto p-2.5 sm:p-6 space-y-5 sm:space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-3xl font-bold text-surface-900 dark:text-surface-100 tracking-tight">Workout Tracker</h1>
@@ -247,7 +247,7 @@ const WorkoutsPage: React.FC = () => {
         </button>
       </div>
 
-      <div className="bg-white dark:bg-surface-900 p-5 sm:p-6 rounded-2xl border border-surface-200 dark:border-surface-800 min-h-[500px] shadow-2xl">
+      <div className="bg-white dark:bg-surface-900 p-2.5 sm:p-6 rounded-2xl border border-surface-200 dark:border-surface-800 min-h-[500px] shadow-2xl">
         {activeTab === 'plans' && <WorkoutPlansTab onStartPlanSession={handleStartPlanSession} />}
 
         {activeTab === 'active' && (

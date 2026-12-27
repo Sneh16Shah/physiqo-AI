@@ -38,6 +38,11 @@ const formatLivePace = (speedKmh?: number | '', distKm?: number | '', mins?: num
   return `${m}:${s.toString().padStart(2, '0')} /km`;
 };
 
+const getAutoWidth = (val: number | '' | undefined, minCh = 4): string => {
+  const len = val === undefined || val === '' ? 0 : String(val).length;
+  return `${Math.max(minCh, len + 2)}ch`;
+};
+
 const cycleSetType = (current?: SetType): SetType => {
   if (!current || current === 'WORKING') return 'WARMUP';
   if (current === 'WARMUP') return 'ASSISTED';
@@ -765,7 +770,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
             key={exIdx}
             className="bg-surface-50 dark:bg-surface-950 rounded-2xl border border-surface-200 dark:border-surface-800 overflow-hidden shadow-lg"
           >
-            <div className="p-4 bg-white dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 space-y-2.5">
+            <div className="p-3 sm:p-4 bg-white dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 space-y-2.5">
               <div className="flex justify-between items-center gap-2">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -871,7 +876,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
               )}
             </div>
 
-            <div className="p-4 space-y-3">
+            <div className="p-2.5 sm:p-4 space-y-2.5 sm:space-y-3">
               {(() => {
                 const cardio = getCardioKind(exItem.exerciseName);
                 if (cardio === 'treadmill') {
@@ -1119,7 +1124,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
                 return (
                   <>
                     {/* Header row */}
-                    <div className="grid grid-cols-[58px_minmax(64px,1fr)_minmax(52px,1fr)_38px_28px] sm:grid-cols-5 gap-1.5 sm:gap-2 text-[11px] font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider text-center border-b border-surface-200 dark:border-surface-800 pb-2">
+                    <div className="grid grid-cols-[46px_1fr_1fr_32px_26px] sm:grid-cols-5 gap-1 sm:gap-2 text-[10px] sm:text-[11px] font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider text-center border-b border-surface-200 dark:border-surface-800 pb-2">
                       <div>Set</div>
                       <div>kg</div>
                       <div>Reps</div>
@@ -1131,7 +1136,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
                     {exItem.sets.map((set, setIdx) => (
                       <div
                         key={setIdx}
-                        className={`grid grid-cols-[58px_minmax(64px,1fr)_minmax(52px,1fr)_38px_28px] sm:grid-cols-5 gap-1.5 sm:gap-2 items-center p-1 rounded-xl transition-colors ${
+                        className={`grid grid-cols-[46px_1fr_1fr_32px_26px] sm:grid-cols-5 gap-1 sm:gap-2 items-center px-0.5 py-1 sm:p-1 rounded-xl transition-colors ${
                           set.completed ? 'bg-emerald-500/10 border border-emerald-500/20' : ''
                         }`}
                       >
@@ -1142,7 +1147,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={() => handleUpdateSet(exIdx, setIdx, 'setType', null)}
-                            className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider cursor-pointer ${
+                            className={`px-1 py-0.5 rounded text-[8px] sm:text-[9px] font-bold uppercase tracking-wider cursor-pointer ${
                               set.setType === 'WARMUP'
                                 ? 'bg-amber-500/20 text-amber-500 border border-amber-500/40'
                                 : set.setType === 'ASSISTED'
@@ -1152,31 +1157,37 @@ export const ActiveSessionTab: React.FC<Props> = ({
                             title="Cycle set type: WORK -> WARMUP -> ASSISTED (assistance weight)"
                           >
                             {set.setType === 'WARMUP'
-                              ? 'WARMUP'
+                              ? 'WARM'
                               : set.setType === 'ASSISTED'
-                              ? 'ASSISTED'
+                              ? 'ASST'
                               : 'WORK'}
                           </button>
                         </div>
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          step="0.5"
-                          min="0"
-                          placeholder="0"
-                          value={set.weightKg}
-                          onChange={(e) => handleUpdateSet(exIdx, setIdx, 'weightKg', e.target.value)}
-                          className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1.5 py-1.5 text-center text-surface-900 dark:text-surface-100 text-sm font-mono focus:outline-none focus:border-brand-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        />
-                        <input
-                          type="number"
-                          inputMode="numeric"
-                          min="0"
-                          placeholder="0"
-                          value={set.reps}
-                          onChange={(e) => handleUpdateSet(exIdx, setIdx, 'reps', e.target.value)}
-                          className="w-full min-w-0 bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1.5 py-1.5 text-center text-surface-900 dark:text-surface-100 text-sm font-mono focus:outline-none focus:border-brand-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        />
+                        <div className="flex justify-center min-w-0">
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            step="0.5"
+                            min="0"
+                            placeholder="0"
+                            value={set.weightKg}
+                            style={{ width: getAutoWidth(set.weightKg, 5), maxWidth: '100%' }}
+                            onChange={(e) => handleUpdateSet(exIdx, setIdx, 'weightKg', e.target.value)}
+                            className="bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1 py-1 text-center text-surface-900 dark:text-surface-100 text-sm sm:text-base font-semibold font-mono focus:outline-none focus:border-brand-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none transition-[width] duration-100"
+                          />
+                        </div>
+                        <div className="flex justify-center min-w-0">
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min="0"
+                            placeholder="0"
+                            value={set.reps}
+                            style={{ width: getAutoWidth(set.reps, 4), maxWidth: '100%' }}
+                            onChange={(e) => handleUpdateSet(exIdx, setIdx, 'reps', e.target.value)}
+                            className="bg-white dark:bg-surface-900 border border-surface-300 dark:border-surface-700 rounded-lg px-1 py-1 text-center text-surface-900 dark:text-surface-100 text-sm sm:text-base font-semibold font-mono focus:outline-none focus:border-brand-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none transition-[width] duration-100"
+                          />
+                        </div>
                         <div className="flex justify-center">
                           <button
                             type="button"
@@ -1196,7 +1207,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={() => handleDeleteSet(exIdx, setIdx)}
-                            className="px-2 py-1 rounded-lg bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-500/25 text-xs font-bold transition-all cursor-pointer"
+                            className="w-6 h-6 sm:w-7 sm:h-7 flex items-center justify-center rounded-lg bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-500/25 text-[11px] font-bold transition-all cursor-pointer"
                             title="Remove set"
                           >
                             ✕
