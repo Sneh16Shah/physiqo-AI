@@ -186,29 +186,58 @@ export const ActiveSessionTab: React.FC<Props> = ({
         const map: Record<string, string> = {};
         if (Array.isArray(list)) {
           for (const sess of list) {
+            const perSession: Record<string, Array<{ setNumber: number; text: string }>> = {};
             for (const s of sess.sets || []) {
               if (!s.completed) continue;
               const name = (s.exercise?.name || s.exerciseName || '').trim().toLowerCase();
               if (!name || map[name]) continue;
               const t = (s.setType || '').toUpperCase();
               if (t === 'WARMUP') continue;
+
               const cardio = getCardioKind(name);
+              let text = '';
               if (cardio) {
                 const parts: string[] = [];
                 if (s.distanceMeters != null && Number(s.distanceMeters) > 0) {
                   parts.push(`${(Number(s.distanceMeters) / 1000).toFixed(1)} km`);
+                } else if (typeof s.notes === 'string') {
+                  const dm = s.notes.match(/Distance:\s*([0-9]+(?:\.[0-9]+)?)\s*km/i);
+                  if (dm?.[1]) parts.push(`${dm[1]} km`);
                 }
                 if (s.durationSeconds != null && Number(s.durationSeconds) > 0) {
                   parts.push(`${Math.round(Number(s.durationSeconds) / 60)} min`);
+                } else if (typeof s.notes === 'string') {
+                  const tm = s.notes.match(/Time:\s*([0-9]+(?:\.[0-9]+)?)\s*min/i);
+                  if (tm?.[1]) parts.push(`${tm[1]} min`);
                 }
-                if (parts.length > 0) map[name] = parts.join(' · ');
+                if (typeof s.notes === 'string') {
+                  const sm = s.notes.match(/Speed:\s*([0-9]+(?:\.[0-9]+)?)\s*km\/h/i);
+                  if (sm?.[1]) parts.push(`${sm[1]} km/h`);
+                }
+                text = parts.join(' · ');
               } else {
                 const w = Number(s.weightKg) || 0;
                 const r = Number(s.reps) || 0;
                 if (w > 0 || r > 0) {
-                  map[name] = `${w}kg × ${r}`;
+                  const suffix = t === 'ASSISTED' ? ' (A)' : '';
+                  text = `${w}kg×${r}${suffix}`;
                 }
               }
+
+              if (text) {
+                if (!perSession[name]) perSession[name] = [];
+                perSession[name].push({
+                  setNumber: Number(s.setNumber) || perSession[name].length + 1,
+                  text,
+                });
+              }
+            }
+
+            // Lock in all non-warmup sets from this most recent session for each exercise
+            for (const [name, entries] of Object.entries(perSession)) {
+              if (map[name] || entries.length === 0) continue;
+              entries.sort((a, b) => a.setNumber - b.setNumber);
+              map[name] = entries.map((e) => e.text).join(' · ');
             }
           }
         }
@@ -742,7 +771,7 @@ export const ActiveSessionTab: React.FC<Props> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <h4 className="text-base font-bold text-surface-900 dark:text-surface-100">{exItem.exerciseName}</h4>
                     {prevPerf && (
-                      <span className="px-2 py-0.5 rounded-md bg-surface-100 dark:bg-surface-800 text-[10px] font-mono font-semibold text-surface-600 dark:text-surface-300">
+                      <span className="px-2 py-0.5 rounded-md bg-surface-100 dark:bg-surface-800 text-[10px] font-mono font-semibold text-surface-600 dark:text-surface-300 leading-relaxed">
                         Last: {prevPerf}
                       </span>
                     )}
